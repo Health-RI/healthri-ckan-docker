@@ -6,7 +6,8 @@ SPDX-License-Identifier: CC-BY-4.0
 # Metadata profiles
 
 One CKAN deployment can load the existing metadata model (`gdi_current`), HealthDCAT-AP Release 8
-(`healthdcat_r8`) or both, chosen when the container starts. A FAIR Data Point harvest source can
+(`healthdcat_r8`), the Health-RI metadata model 2.1.0 (`health_ri_v2_1`) or several of them, chosen
+when the container starts. A FAIR Data Point harvest source can
 say which profile its FDP uses; if it says nothing, the deployment's main profile applies. Already
 running the stack? Start at [Updating an existing deployment](#updating-an-existing-deployment).
 
@@ -45,6 +46,7 @@ Set these in `.env` (or the environment of the CKAN container) and recreate the 
 ```
 GDI_METADATA_PROFILES=gdi_current                    # the existing model (the default)
 GDI_METADATA_PROFILES=healthdcat_r8                  # R8 only
+GDI_METADATA_PROFILES=health_ri_v2_1                 # the Health-RI model 2.1.0 only
 GDI_METADATA_PROFILES="gdi_current healthdcat_r8"    # both; gdi_current is the main profile
 GDI_METADATA_PROFILES="healthdcat_r8 gdi_current" GDI_METADATA_MAIN_PROFILE=gdi_current
                                                      # both; R8 wins the shared fields it extends
@@ -86,6 +88,19 @@ datasets keep the old shape until their source is harvested again, the Discovery
 the other shape, and a `search-index rebuild` stops on it. The start no longer deletes Solr fields for this, but
 the core is then out of step with the schema. Treat a flip like turning R8 on: the steps of *B. Turn on R8* in
 *Updating an existing deployment*.
+
+**The Health-RI metadata model 2.1.0** (`health_ri_v2_1`) is a pack of its own with its own RDF
+profile (`health_ri_v2_1` in `ckanext-dcat`). It adds the domain of the data (`edam:has_topic`), the
+measurement technique, the health condition of interest and the anatomical location covered, an
+alternative title and provenance statements per language, and the other identifier with its schema
+agency; it writes dates as `xsd:dateTime` and agents the way the model's SHACL shapes require. The domain
+and the measurement technique are open IRI lists: the model's value lists are offered as suggestions in
+the form, and any IRI is accepted and stored, also from a harvest. Migration
+`009_health_ri_value_list_translations` seeds their English labels (the model has no Dutch ones); it
+runs with the other term translation migrations. Its mandatory properties are generated from the
+model's SHACL shapes. A harvest source selects it with `{"metadata_profile": "health_ri_v2_1"}`, also
+a FAIR Data Point source. To load the model's `knownGood.ttl` example, serve it over HTTP and add a
+`dcat_rdf` source. The `profile_packs` README of `ckanext-gdi-userportal` describes the fields.
 
 **Plugin order.** `gdi_userportal` has to be listed before `scheming_datasets` in `ckan.plugins`
 (`CKAN__PLUGINS`). CKAN gives the plugin listed first the precedence for templates, and the
@@ -515,6 +530,13 @@ value.
   and every type in `vocab_dcat_type`.
 - The title, description and endpoint description of a data service (`access_services`) hold a text per
   language in the R8 pack.
+- `health_ri_v2_1` makes the landing page and the type of a dataset lists, as R8 does, so the Discovery
+  Service limit above applies to it too. The access URL and the download URL of a distribution stay single
+  values (the model gives them 0..1 here), and the rights of a distribution are one IRI. A `dcat:DataService` that no distribution refers to is
+  not imported: the parser reaches a service through `dcat:accessService`. `alternate_identifier` is an
+  entity in this pack and no longer a facet key. The export falls back to the CKAN organization as
+  publisher of a dataset that has none; the organization needs an email, a homepage and an identifier for
+  that agent to satisfy the model's shapes. The Discovery Service is not changed for this pack.
 - R8 fields that allow several values where `gdi_current` holds one and are not lists (`identifier`) stay
   single-valued; the R8 profile keeps the first value and logs a warning.
 - The fields of the schemas (dataset, dataset series, distribution, data service) are ordered
