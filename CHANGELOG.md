@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+From 1.0.0 on, the changes of each release are the notes of its [GitHub Release](https://github.com/Health-RI/healthri-ckan-docker/releases); this file keeps the history up to v1.5.6 of the GDI User Portal, from which this repository was forked (those tags are `upstream/v*`).
+
 ## [v1.5.4] - 2026-10-24
 ## [v1.5.6] - 2026-10-24
 

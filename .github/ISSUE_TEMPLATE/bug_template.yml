@@ -18,7 +18,7 @@ body:
 
         **Quick Links for Your Reference**
         - [📜 Code of Conduct](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)
-        - [👥 Contribution Guide](https://github.com/GenomicDataInfrastructure/gdi-userportal-frontend/graphs/contributors)
+        - [👥 Contribution Guide](https://github.com/Health-RI/healthri-ckan-docker/graphs/contributors)
 
   - type: checkboxes
     id: duplicates

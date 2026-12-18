@@ -4,12 +4,9 @@ SPDX-FileCopyrightText: 2024 PNED G.I.E.
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-[![REUSE status](https://api.reuse.software/badge/github.com/GenomicDataInfrastructure/gdi-userportal-ckan-docker)](https://api.reuse.software/info/github.com/GenomicDataInfrastructure/gdi-userportal-ckan-docker)
-![example workflow](https://github.com/GenomicDataInfrastructure/gdi-userportal-ckan-docker/actions/workflows/main.yml/badge.svg)
-![example workflow](https://github.com/GenomicDataInfrastructure/gdi-userportal-ckan-docker/actions/workflows/release.yml/badge.svg)
-![example workflow](https://github.com/GenomicDataInfrastructure/gdi-userportal-ckan-docker/actions/workflows/test.yml/badge.svg)
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=GenomicDataInfrastructure_gdi-userportal-ckan-docker&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=GenomicDataInfrastructure_gdi-userportal-ckan-docker)
-[![GitHub contributors](https://img.shields.io/github/contributors/GenomicDataInfrastructure/gdi-userportal-ckan-docker)](https://github.com/GenomicDataInfrastructure/gdi-userportal-ckan-docker/graphs/contributors)
+![CI](https://github.com/Health-RI/healthri-ckan-docker/actions/workflows/ci.yml/badge.svg)
+![Release](https://github.com/Health-RI/healthri-ckan-docker/actions/workflows/release.yml/badge.svg)
+[![GitHub contributors](https://img.shields.io/github/contributors/Health-RI/healthri-ckan-docker)](https://github.com/Health-RI/healthri-ckan-docker/graphs/contributors)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 
 # CKAN for GDI - User Portal
@@ -44,7 +41,7 @@ lists every variable with its default and is the file to copy.
   * If your clone still has a tracked `.env`, copy it before you pull (`cp .env .env.mine`): the pull that stops
     tracking it deletes an unmodified copy, and refuses to run while you have local changes in it. Put it back
     afterwards (`mv .env.mine .env`).
-* Ensure git submodules are pulled correctly after clone gdi-userportal-ckan-docker: `git submodule update --init`
+* Ensure git submodules are pulled correctly after clone healthri-ckan-docker: `git submodule update --init`
 * `ckan-dev` is built for `linux/amd64` in `docker-compose.yml`, so it also runs on Apple Silicon.
 
 ## 3. Useful commands
@@ -131,7 +128,7 @@ database over the compose network as `db`, so nothing else needs the host port.
 ## 6. Adding an extension
 
 The current agreement is:
-* Fork all the branches from the extension's repo into [GitHub GDI](https://github.com/GenomicDataInfrastructure).
+* Fork all the branches from the extension's repo into [GitHub Health-RI](https://github.com/Health-RI).
 * Create and push a new branch following this standard: `user-portal-{original branch name/tag name}`.
   Prefer a release/tag branch over main/master, to avoid untested changes.
 * Add a git submodule: `git submodule add {git_ssh_url} src/ckanext-{extension}`.

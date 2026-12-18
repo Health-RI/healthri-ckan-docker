@@ -13,7 +13,7 @@ where a change belongs.
 ## Code of Conduct
 
 This project follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report unacceptable behaviour to the
-maintainers through the [GenomicDataInfrastructure](https://github.com/GenomicDataInfrastructure)
+maintainers through the [Health-RI](https://github.com/Health-RI)
 organisation on GitHub.
 
 ## Where a change belongs
@@ -45,7 +45,7 @@ The README describes the commands and the services in more detail.
 
 ## Reporting bugs and asking questions
 
-Search the [existing issues](https://github.com/GenomicDataInfrastructure/gdi-userportal-ckan-docker/issues)
+Search the [existing issues](https://github.com/Health-RI/healthri-ckan-docker/issues)
 first. If you open a new one, include:
 
 - the steps that reproduce the problem, and what you expected to happen;
@@ -58,7 +58,7 @@ Remove passwords and keys from `.env` before you paste any logs or configuration
 
 Do not report vulnerabilities in a public issue. Use GitHub's private vulnerability reporting for this
 repository if it is enabled. Otherwise contact the maintainers privately through the
-GenomicDataInfrastructure organisation.
+Health-RI organisation.
 
 ## Suggesting enhancements
 
