@@ -1,21 +1,23 @@
 # SPDX-FileCopyrightText: 2024 PNED G.I.E.
+# SPDX-FileContributor: 2026 Stichting Health-RI
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-name: Publish release
+name: Release
 
+# A release is a version tag. Push `vX.Y.Z` and this workflow builds the CKAN image, scans it, pushes it to
+# ghcr.io/health-ri and creates the GitHub release, whose generated notes are the changelog. There is no
+# automatic publish on main and nothing is deployed: roll an environment forward by changing the image tag
+# in healthri-infra-as-code.
+#
+# Before tagging, the extension pins in ckan/Dockerfile must name the releases this image ships.
+#
+# A manual run (Actions > Release > Run workflow) builds and scans the chosen ref and publishes nothing.
 on:
+  push:
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version increment'
-        required: true
-        default: 'patch'
-        type: choice
-        options:
-          - major
-          - minor
-          - patch
 
 permissions: {}
 
@@ -26,210 +28,175 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ghcr.io/genomicdatainfrastructure/gdi-userportal-ckan-docker
+  IMAGE_NAME: ghcr.io/health-ri/healthri-ckan-docker
 
 jobs:
   ort:
-    strategy:
-      fail-fast: false
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: oss-review-toolkit/ort-ci-github-action@086d928d24ef1653dc0777296b312fda5faaaf52 # v1.2.0
+      - uses: oss-review-toolkit/ort-ci-github-action@v1
         with:
           allow-dynamic-versions: "true"
           fail-on: "issues"
           run: "cache-dependencies,cache-scan-results,labels,analyzer,evaluator,advisor,reporter,upload-results"
 
-  # Works out the next version only. The tag is created by the release, after the image is built and
-  # pushed, so a failed build leaves no tag behind. The Trivy scan is advisory for now (see the
-  # continue-on-error below), so it does not hold the release back.
-  versioning:
+  checks:
+    name: Tag and extension pins
     runs-on: ubuntu-latest
-    needs: ort
     permissions:
       contents: read
-    outputs:
-      new_tag: ${{ steps.tagging.outputs.new_tag }}
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Work out the next version
-        id: tagging
+      - name: Check the tag is a release tag
+        if: github.ref_type == 'tag'
         env:
-          VERSION_INCREMENT: ${{ inputs.version }}
+          TAG: ${{ github.ref_name }}
         run: |
-          # Semantic version order, not creation order
-          LATEST_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
-          LATEST_TAG=${LATEST_TAG:-v0.0.0}
-          echo "Latest tag: $LATEST_TAG"
-
-          IFS='.' read -r MAJOR MINOR PATCH <<<"${LATEST_TAG#v}"
-
-          case "$VERSION_INCREMENT" in
-            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
-            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
-            patch) PATCH=$((PATCH + 1)) ;;
-            *) echo "Invalid version increment: $VERSION_INCREMENT"; exit 1 ;;
-          esac
-
-          NEW_TAG="v$MAJOR.$MINOR.$PATCH"
-          if git rev-parse -q --verify "refs/tags/$NEW_TAG" > /dev/null; then
-            echo "Tag $NEW_TAG already exists"
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG is not a release tag (vX.Y.Z)"; exit 1
+          fi
+      # An image built from a pin that is not a release (an upstream/* tag or a branch) cannot be reproduced from
+      # the Health-RI releases, so a release must not ship one.
+      - name: Check the extensions are pinned to Health-RI releases
+        if: github.ref_type == 'tag'
+        run: |
+          bad=$(grep -E 'git\+https://github\.com/Health-RI/healthri-ckanext-[a-z-]+\.git@' ckan/Dockerfile | grep -vE '@v[0-9]+\.[0-9]+\.[0-9]+#' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::These extension pins are not Health-RI release tags (vX.Y.Z):"
+            echo "$bad"
             exit 1
           fi
+          if grep -qiE 'github\.com/GenomicDataInfrastructure' ckan/Dockerfile; then
+            echo "::error::ckan/Dockerfile still installs an extension from GenomicDataInfrastructure"; exit 1
+          fi
 
-          echo "New version: $NEW_TAG"
-          echo "new_tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
-
-  build-and-push-image:
+  image:
+    name: Build, scan and push the CKAN image
     runs-on: ubuntu-latest
-    needs: versioning
+    needs: [ort, checks]
     permissions:
       contents: read
       packages: write
+      security-events: write # upload the Trivy SARIF to the Security tab
     outputs:
       digest: ${{ steps.push.outputs.digest }}
+    env:
+      LOCAL_IMAGE: localbuild:scan
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/setup-buildx-action@v4
 
-      - name: Log in to the Container registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata (tags, labels) for Docker
+      # X.Y.Z and X.Y for a release; the full commit SHA always, as every Health-RI image on ghcr.io has it.
+      - name: Extract metadata (tags, labels)
         id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE_NAME }}
           tags: |
-            type=schedule,priority=400
-            type=ref,event=branch,priority=600
-            type=ref,event=pr,priority=500
-            type=semver,pattern={{version}},priority=700,value=${{ needs.versioning.outputs.new_tag }}
-            type=sha,priority=1000
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=long,prefix=
 
-      - name: Extract last tag
-        id: tag
-        env:
-          META_TAGS: ${{ steps.meta.outputs.tags }}
-        run: |
-          IFS=',' read -ra TAGS <<< "$META_TAGS"
-          LAST_INDEX=$((${#TAGS[@]} - 1))
-          echo "last_tag=${TAGS[LAST_INDEX]}" >> $GITHUB_OUTPUT
-
-      - name: Build Docker image for scanning
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - name: Build the image for scanning
+        uses: docker/build-push-action@v7
         with:
           context: ./ckan
           push: false
           load: true
-          tags: ${{ steps.tag.outputs.last_tag }}
+          tags: ${{ env.LOCAL_IMAGE }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Restore the Trivy database
-        id: trivy-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Trivy scan (report)
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
-          path: ${{ github.workspace }}/.cache/trivy
-          key: cache-trivy-restore
-          restore-keys: cache-trivy-
-
-      - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        continue-on-error: true  # Advisory until the accepted base image CVEs are listed in .trivyignore, then remove this line
-        with:
-          image-ref: "${{ steps.tag.outputs.last_tag }}"
-          format: "table"
-          exit-code: "1"
+          scan-type: image
+          image-ref: ${{ env.LOCAL_IMAGE }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: CRITICAL,HIGH
           ignore-unfixed: true
-          vuln-type: "os,library"
-          severity: "CRITICAL"
-          cache-dir: ${{ github.workspace }}/.cache/trivy
-        env:
-          TRIVY_SKIP_DB_UPDATE: ${{ steps.trivy-cache.outputs.cache-matched-key != '' }}
-          TRIVY_SKIP_JAVA_DB_UPDATE: ${{ steps.trivy-cache.outputs.cache-matched-key != '' }}
+          vuln-type: os,library
+          hide-progress: true
+          exit-code: "0"
 
-      - name: Build and push Docker image
+      - name: Upload the Trivy results to the Security tab
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy
+
+      # Accepted findings go in .trivyignore with a comment saying why.
+      - name: Trivy scan (fail on CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.LOCAL_IMAGE }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          vuln-type: os,library
+          hide-progress: true
+          exit-code: "1"
+
+      - name: Push the image
         id: push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: docker/build-push-action@v7
         with:
           context: ./ckan
-          push: true
+          push: ${{ github.ref_type == 'tag' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           provenance: true
 
-  # Creates the tag, the release notes and the SBOM once the image is published.
-  publish-release:
+  # The tag already exists, so this only publishes the release: generated notes plus the image SBOM.
+  release:
+    name: Create the GitHub release
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    needs: [versioning, build-and-push-image]
+    needs: image
     permissions:
-      contents: write # create the tag and the release, upload the SBOM
+      contents: write # create the release, upload the SBOM
       packages: read
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # the tags, to find the previous release
-          persist-credentials: false
-
-      - name: Log in to the Container registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Generate image SBOM
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      - name: Generate the image SBOM
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ${{ env.IMAGE_NAME }}@${{ needs.build-and-push-image.outputs.digest }}
+          image-ref: ${{ env.IMAGE_NAME }}@${{ needs.image.outputs.digest }}
           format: cyclonedx
           output: sbom.cdx.json
 
       - name: Create the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NEW_TAG: ${{ needs.versioning.outputs.new_tag }}
-          TARGET_SHA: ${{ github.sha }}
+          TAG: ${{ github.ref_name }}
         run: |
-          PREVIOUS_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
-          echo "Creating release $NEW_TAG (previous release: ${PREVIOUS_TAG:-none})"
-
-          ARGS=(--title "Release $NEW_TAG" --generate-notes --target "$TARGET_SHA")
-          if [[ -n "$PREVIOUS_TAG" ]]; then
-            ARGS+=(--notes-start-tag "$PREVIOUS_TAG")
-          fi
-
-          # gh creates the tag at the commit that was built
-          gh release create "$NEW_TAG" sbom.cdx.json "${ARGS[@]}"
-
-  call-generate-changelog:
-    needs: [versioning, publish-release]
-    permissions:
-      contents: write
-      pull-requests: write
-    uses: $/.github/workflows/generate_changelog.yml
-    with:
-      tag: ${{ needs.versioning.outputs.new_tag }}
+          gh release create "$TAG" sbom.cdx.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "Release $TAG" \
+            --generate-notes

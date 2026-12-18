@@ -1,0 +1,25 @@
+# https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
+#
+# Not covered, on purpose: ckan/requirements-pins.txt (hash-pinned, and ci.yml checks that the constraints file
+# equals it, which Dependabot cannot regenerate) and the extension pins in ckan/Dockerfile (a release of this
+# image names the extension releases it ships, so those are bumped by hand).
+version: 2
+updates:
+  - package-ecosystem: "docker"
+    directory: "/ckan"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+  - package-ecosystem: "docker"
+    directory: "/postgresql"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"

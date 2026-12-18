@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -69,15 +69,15 @@ jobs:
       matrix:
         dockerfile: [Dockerfile, Dockerfile.dev]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        uses: docker/setup-buildx-action@v4
 
       - name: Build the image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: docker/build-push-action@v7
         with:
           context: ./ckan
           file: ./ckan/${{ matrix.dockerfile }}
@@ -101,3 +101,21 @@ jobs:
           docker run --rm -e PYTHONUSERBASE=/srv/app/.local "$IMAGE" sh -c '
             python3 -m ckanext.gdi_userportal.profile_packs.generator --output-dir /tmp/generated &&
             test -s /tmp/generated/dataset.yaml'
+
+  # The one check the branch ruleset requires: it fails when any job above failed or was skipped.
+  test-summary:
+    runs-on: ubuntu-latest
+    needs: [lint, image]
+    if: always()
+    permissions: {}
+    steps:
+      - name: Check results
+        env:
+          LINT: ${{ needs.lint.result }}
+          IMAGE: ${{ needs.image.result }}
+        run: |
+          if [ "$LINT" != "success" ] || [ "$IMAGE" != "success" ]; then
+            echo "CI did not succeed: lint=$LINT image=$IMAGE"
+            exit 1
+          fi
+          echo "All checks passed"
