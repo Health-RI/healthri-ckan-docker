@@ -4,6 +4,20 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
+# Cookie authentication on /api/ calls. Off by default: the API then only accepts API tokens. CKAN's own
+# JavaScript calls the API with the session cookie (resource reordering, for one), so with this off those
+# calls run anonymously and fail with 403. Set CKAN__AUTH__ENABLE_COOKIE_AUTH_IN_API=true to turn it on.
+# CSRF protection stays enforced for cookie-authenticated API calls. A value that is neither true nor
+# false falls back to off; the script must not stop here, or the rest of the lock-down would not apply.
+case "${CKAN__AUTH__ENABLE_COOKIE_AUTH_IN_API:-false}" in
+    [Tt][Rr][Uu][Ee]) COOKIE_AUTH_IN_API="True" ;;
+    [Ff][Aa][Ll][Ss][Ee]) COOKIE_AUTH_IN_API="False" ;;
+    *)
+        echo "[ckan.auth] CKAN__AUTH__ENABLE_COOKIE_AUTH_IN_API must be true or false, got '${CKAN__AUTH__ENABLE_COOKIE_AUTH_IN_API}'; using false" >&2
+        COOKIE_AUTH_IN_API="False"
+        ;;
+esac
+
 # Lock down user, organization and upload rules in the CKAN core config.
 echo "[ckan.auth] Setting up config-options"
 config_set -s app:main \
@@ -24,7 +38,7 @@ config_set -s app:main \
     "ckan.auth.allow_collaborators_to_change_owner_org = False"\
     "ckan.auth.create_default_api_keys = False"\
     "ckan.auth.reveal_private_datasets = False"\
-    "ckan.auth.enable_cookie_auth_in_api = False"\
+    "ckan.auth.enable_cookie_auth_in_api = ${COOKIE_AUTH_IN_API}"\
     "ckan.auth.route_after_login = home.index"\
     "ckan.user_reset_landing_page = home.index"\
     "ckan.upload.user.types = image"\
