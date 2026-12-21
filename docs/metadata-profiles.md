@@ -271,7 +271,7 @@ Details and the merge rules are in the `profile_packs` README of `ckanext-gdi-us
    `ckan.rdf.profiles` entry points, in order), `redefines` for any shared field the pack defines
    differently, optionally `conformance` and `keep_extras`.
 3. **RDF profile**: add the profile class and register it in the `ckan.rdf.profiles` entry points
-   of `ckanext-dcat`; run `pip install -e` for the extension in a running container after adding an entry
+   of `ckanext-dcat`; run `uv pip install -e` for the extension in a running container after adding an entry
    point. Keep field names profile-neutral: only the mapping may depend on the version.
 4. **Conformance** (optional): run `conformance_build.py` on the profile's cardinality rules, after
    mapping each mandatory property to its CKAN fields in `conformance/<name>_fields.yaml`. The build
@@ -384,8 +384,9 @@ stack and keeps `gdi_current`; **B** turns on R8. Do A first, and do not combine
 | Discovery Service | The version that reads the R8 shapes (Discovery Service #502) before R8 is turned on | It fails on R8 datasets (HTTP 500) |
 | Frontend | The version that reads the new response shape before that Discovery Service is deployed. The shape changes for every deployment, `gdi_current` ones included (lists where it had one value, `rights` as objects, `dcatTypes`). | Empty or wrong fields on the dataset page |
 
-The image still pins the extension tags it was last released with: until the pin change lands, a
-production image cannot take these steps, only the dev stack (the clones in `src/`) can.
+A production image ships the extension releases named in the `ARG` lines of `ckan/Dockerfile`: to take these steps
+there, release the extensions, change those lines and release the image (README, section 7). The dev stack uses the
+clones in `src/` instead.
 
 ### The Solr sequence
 

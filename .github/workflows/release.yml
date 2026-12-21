@@ -5,19 +5,33 @@
 
 name: Release
 
-# A release is a version tag. Push `vX.Y.Z` and this workflow builds the CKAN image, scans it, pushes it to
-# ghcr.io/health-ri and creates the GitHub release, whose generated notes are the changelog. There is no
-# automatic publish on main and nothing is deployed: roll an environment forward by changing the image tag
-# in healthri-infra-as-code.
+# Run this workflow by hand (Actions > Release > Run workflow) and say which part of the version to raise:
+# patch, minor or major. The new version is computed from the latest vX.Y.Z tag; the first release is 1.0.0.
 #
-# Before tagging, the extension pins in ckan/Dockerfile must name the releases this image ships.
+# The workflow builds the CKAN image from the default branch, scans it, pushes it to
+# ghcr.io/health-ri/healthri-ckan-docker as X.Y.Z, X.Y and the commit SHA, tags the commit vX.Y.Z and creates the
+# GitHub release. The release notes are generated, with a table of the extension releases the image ships and the
+# Solr image that goes with it. This repository has no version file: the tag is the version. Nothing is deployed:
+# roll an environment forward by changing the image tag in healthri-infra-as-code.
 #
-# A manual run (Actions > Release > Run workflow) builds and scans the chosen ref and publishes nothing.
+# Before running it, release the extensions and name their releases in the ARG lines of ckan/Dockerfile.
+#
+# Dry run: checks, builds and scans the image, then publishes nothing (no image, no tag, no release).
 on:
-  push:
-    tags:
-      - "v[0-9]*.[0-9]*.[0-9]*"
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to raise
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+      dry_run:
+        description: Dry run (publish nothing)
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -29,70 +43,80 @@ concurrency:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ghcr.io/health-ri/healthri-ckan-docker
+  LOCAL_IMAGE: localbuild:scan
 
 jobs:
-  ort:
+  release:
+    name: Release
+    # A release is made from the default branch only.
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: oss-review-toolkit/ort-ci-github-action@v1
-        with:
-          allow-dynamic-versions: "true"
-          fail-on: "issues"
-          run: "cache-dependencies,cache-scan-results,labels,analyzer,evaluator,advisor,reporter,upload-results"
-
-  checks:
-    name: Tag and extension pins
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Check the tag is a release tag
-        if: github.ref_type == 'tag'
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::$TAG is not a release tag (vX.Y.Z)"; exit 1
-          fi
-      # An image built from a pin that is not a release (an upstream/* tag or a branch) cannot be reproduced from
-      # the Health-RI releases, so a release must not ship one.
-      - name: Check the extensions are pinned to Health-RI releases
-        if: github.ref_type == 'tag'
-        run: |
-          bad=$(grep -E 'git\+https://github\.com/Health-RI/healthri-ckanext-[a-z-]+\.git@' ckan/Dockerfile | grep -vE '@v[0-9]+\.[0-9]+\.[0-9]+#' || true)
-          if [ -n "$bad" ]; then
-            echo "::error::These extension pins are not Health-RI release tags (vX.Y.Z):"
-            echo "$bad"
-            exit 1
-          fi
-          if grep -qiE 'github\.com/GenomicDataInfrastructure' ckan/Dockerfile; then
-            echo "::error::ckan/Dockerfile still installs an extension from GenomicDataInfrastructure"; exit 1
-          fi
-
-  image:
-    name: Build, scan and push the CKAN image
-    runs-on: ubuntu-latest
-    needs: [ort, checks]
-    permissions:
-      contents: read
-      packages: write
+      contents: write # push the tag, create the release
+      checks: read # read the result of test-summary
+      packages: write # push the image
       security-events: write # upload the Trivy SARIF to the Security tab
-    outputs:
-      digest: ${{ steps.push.outputs.digest }}
     env:
-      LOCAL_IMAGE: localbuild:scan
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0 # the tags decide the next version
           persist-credentials: false
+
+      # The release is the tested commit: refuse one that has no green test-summary.
+      - name: Check the tests passed on this commit
+        run: |
+          result=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?check_name=test-summary" \
+            --jq '[.check_runs[].conclusion] | join(",")')
+          echo "test-summary on ${GITHUB_SHA}: ${result:-not found}"
+          if [ "$result" != "success" ]; then
+            echo "::error::test-summary has not succeeded on ${GITHUB_SHA}; wait for the tests or fix them"; exit 1
+          fi
+
+      # An image built from a pin that is not a release (a branch, an upstream tag) cannot be reproduced from the
+      # Health-RI releases, so a release must not ship one. The release tags must exist.
+      - name: Check the extensions are pinned to Health-RI releases
+        id: pins
+        run: |
+          fail=0
+          for pair in USERPORTAL:healthri-ckanext-userportal DCAT:healthri-ckanext-dcat FAIRDATAPOINT:healthri-ckanext-fairdatapoint; do
+            name="${pair%%:*}"
+            repository="${pair##*:}"
+            tag=$(sed -nE "s/^ARG ${name}_VERSION=(.*)$/\1/p" ckan/Dockerfile)
+            if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::ARG ${name}_VERSION in ckan/Dockerfile is '${tag}', not a release tag (vX.Y.Z)"; fail=1; continue
+            fi
+            if [ -z "$(git ls-remote --tags "https://github.com/Health-RI/${repository}.git" "refs/tags/${tag}")" ]; then
+              echo "::error::${repository} has no tag ${tag}: release it first"; fail=1; continue
+            fi
+            echo "${name,,}=${tag}" >> "$GITHUB_OUTPUT"
+          done
+          if grep -qiE 'github\.com/GenomicDataInfrastructure' ckan/Dockerfile; then
+            echo "::error::ckan/Dockerfile installs something from GenomicDataInfrastructure"; fail=1
+          fi
+          exit "$fail"
+
+      - name: Work out the version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          version=$(.github/scripts/next-version.sh "$BUMP")
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "minor=${version%.*}" >> "$GITHUB_OUTPUT"
+          echo "### Release v${version} (${BUMP})" >> "$GITHUB_STEP_SUMMARY"
+
+      # X.Y.Z, X.Y and the full SHA of the commit. type=raw because there is no git tag yet while the image builds.
+      - name: Extract metadata (tags, labels)
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=${{ steps.version.outputs.version }}
+            type=raw,value=${{ steps.version.outputs.minor }}
+            type=raw,value=${{ github.sha }}
 
       - uses: docker/setup-buildx-action@v4
 
@@ -101,17 +125,6 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      # X.Y.Z and X.Y for a release; the full commit SHA always, as every Health-RI image on ghcr.io has it.
-      - name: Extract metadata (tags, labels)
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.IMAGE_NAME }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha,format=long,prefix=
 
       - name: Build the image for scanning
         uses: docker/build-push-action@v7
@@ -159,46 +172,54 @@ jobs:
           exit-code: "1"
 
       - name: Push the image
-        id: push
+        if: ${{ !inputs.dry_run }}
         uses: docker/build-push-action@v7
         with:
           context: ./ckan
-          push: ${{ github.ref_type == 'tag' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-          provenance: true
+          sbom: true
+          provenance: mode=max
 
-  # The tag already exists, so this only publishes the release: generated notes plus the image SBOM.
-  release:
-    name: Create the GitHub release
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    needs: image
-    permissions:
-      contents: write # create the release, upload the SBOM
-      packages: read
-    steps:
-      - uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Generate the image SBOM
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ env.IMAGE_NAME }}@${{ needs.image.outputs.digest }}
-          format: cyclonedx
-          output: sbom.cdx.json
-
-      - name: Create the release
+      # The tag goes up after the image, so a failed scan or push leaves no tag behind.
+      - name: Push the tag
+        if: ${{ !inputs.dry_run }}
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "$TAG" sbom.cdx.json \
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag --annotate "v${VERSION}" --message "Release v${VERSION}"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/v${VERSION}"
+
+      # The CKAN image needs the Solr image of the same userportal release: they come from one repository, and the
+      # extension in the CKAN image generates the Solr schema that the Solr image carries.
+      - name: Create the release
+        if: ${{ !inputs.dry_run }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          USERPORTAL: ${{ steps.pins.outputs.userportal }}
+          DCAT: ${{ steps.pins.outputs.dcat }}
+          FAIRDATAPOINT: ${{ steps.pins.outputs.fairdatapoint }}
+        run: |
+          cat > notes.md <<EOF
+          ## Versions
+
+          | Component | Version |
+          |---|---|
+          | CKAN image | \`${IMAGE_NAME}:${VERSION}\` |
+          | Solr image (deploy together with the CKAN image) | \`ghcr.io/health-ri/healthri-solr:${USERPORTAL#v}\` |
+          | healthri-ckanext-userportal | [${USERPORTAL}](https://github.com/Health-RI/healthri-ckanext-userportal/releases/tag/${USERPORTAL}) |
+          | healthri-ckanext-dcat | [${DCAT}](https://github.com/Health-RI/healthri-ckanext-dcat/releases/tag/${DCAT}) |
+          | healthri-ckanext-fairdatapoint | [${FAIRDATAPOINT}](https://github.com/Health-RI/healthri-ckanext-fairdatapoint/releases/tag/${FAIRDATAPOINT}) |
+
+          The Solr image and the userportal extension in the CKAN image must have the same version: roll both out together.
+          EOF
+          gh release create "v${VERSION}" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
-            --title "Release $TAG" \
+            --title "Release v${VERSION}" \
+            --notes-file notes.md \
             --generate-notes

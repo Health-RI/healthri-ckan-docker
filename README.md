@@ -134,7 +134,32 @@ The current agreement is:
 * For development, clone it into `src/ckanext-{extension}` (add it to `bin/clone-extensions` if everyone needs it).
 * Configure the extension via environment variables or via a setup script. Setup scripts go into `ckan/docker-entrypoint.d/`; see the README there for the run order.
 * Ensure the extension works in the dev stack (section 5).
-* Add it to the production image: install it with pip from its git tag in `ckan/Dockerfile`.
+* Add it to the production image: fetch it at its release tag and install it with uv in `ckan/Dockerfile`, as the others are.
+
+## 7. Releasing
+
+A release is a manual run of the *Release* workflow (Actions > Release > Run workflow). You say which part of the
+version to raise (`patch`, `minor` or `major`); the workflow works out the next `vX.Y.Z` from the latest release tag,
+and the first release is `1.0.0`. It builds the CKAN image from the default branch, scans it with Trivy (it fails on
+CRITICAL findings), pushes it to `ghcr.io/health-ri/healthri-ckan-docker` as `X.Y.Z`, `X.Y` and the commit SHA, tags
+the commit and creates the GitHub release. The tag goes up last, so a failed scan leaves no tag behind. Nothing is
+deployed: roll an environment forward by changing the image tag in `healthri-infra-as-code`. Tick *Dry run* to do
+everything except publishing.
+
+The image ships the extensions at the releases named in the `ARG` lines at the top of `ckan/Dockerfile`
+(`USERPORTAL_VERSION`, `DCAT_VERSION`, `FAIRDATAPOINT_VERSION`). So release in this order:
+
+1. Release the extensions in their own repositories (`healthri-ckanext-dcat`, `healthri-ckanext-fairdatapoint`,
+   `healthri-ckanext-userportal`), each with the same *Release* workflow. `healthri-ckanext-userportal` also publishes
+   the Solr image, `ghcr.io/health-ri/healthri-solr`.
+2. Change the three `ARG` lines to those releases and merge that.
+3. Run *Release* here. The workflow refuses an `ARG` that is not a release tag or whose tag does not exist.
+
+**Roll out the CKAN image and the Solr image of the same userportal release together.** The userportal extension in the
+CKAN image generates the Solr schema that the Solr image carries. The release notes list both versions.
+
+The first push of an image creates its package on ghcr.io as a private one; make it public once, from the package
+settings of the organisation.
 
 All Docker Compose commands in this README use Compose V2 (`docker compose`). The older V1 tool (`docker-compose`) is not supported.
 See [Docker Compose](https://docs.docker.com/compose/compose-v2/) for more information.
