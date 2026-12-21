@@ -16,3 +16,6 @@ venv
 .env
 .env.secrets
 .idea
+
+# The extensions are cloned here by bin/clone-extensions: each is a repository of its own.
+/src/

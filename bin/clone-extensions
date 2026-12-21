@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+
+# SPDX-FileCopyrightText: 2026 Stichting Health-RI
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Clone the Health-RI extensions into src/, where the development stack mounts them
+# (docker-compose.yml: ./src -> /srv/app/src_extensions). src/ is not tracked by this repository: every
+# developer owns the clones, and the compose file builds the Solr image from the one of ckanext-gdi-userportal.
+#
+#   bin/clone-extensions          clone what is missing, on the default branch of each repository
+#   bin/clone-extensions v1.0.0   clone what is missing, at a release tag (or any branch or tag)
+#
+# An existing clone is never touched: it may hold your work. Pull it yourself.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REF="${1:-}"
+
+# directory under src/  <-  repository
+EXTENSIONS=(
+    "ckanext-gdi-userportal Health-RI/healthri-ckanext-userportal"
+    "ckanext-dcat Health-RI/healthri-ckanext-dcat"
+    "ckanext-fairdatapoint Health-RI/healthri-ckanext-fairdatapoint"
+)
+
+mkdir -p "${ROOT}/src"
+for entry in "${EXTENSIONS[@]}"; do
+    read -r directory repository <<<"$entry"
+    target="${ROOT}/src/${directory}"
+    if [ -e "$target" ]; then
+        echo "clone-extensions: src/${directory} exists, left as it is"
+        continue
+    fi
+    echo "clone-extensions: src/${directory} <- ${repository}${REF:+ @ ${REF}}"
+    git clone ${REF:+--branch "$REF"} "https://github.com/${repository}.git" "$target"
+done

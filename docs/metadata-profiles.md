@@ -262,7 +262,7 @@ The mandatory properties of `healthdcat_r8` are **generated** from R8's own
 ## Add a profile
 
 Details and the merge rules are in the `profile_packs` README of `ckanext-gdi-userportal`
-(`ckanext/gdi_userportal/profile_packs/README.md` in that submodule).
+(`ckanext/gdi_userportal/profile_packs/README.md` in that repository).
 
 1. **Fragments**: put the scheming fields the pack needs under `profile_packs/fragments/`. Reuse the
    neutral fragments; a fragment is a contiguous slice of the form, because field order is the form
@@ -279,7 +279,7 @@ Details and the merge rules are in the `profile_packs` README of `ckanext-gdi-us
    `classes: {distribution, series}` for the properties a profile makes mandatory on those classes (R8 takes
    them from its SHACL shapes, not from the cardinality rules); they are copied into the generated file.
 5. **Tests** (host, no CKAN needed):
-   From the root of the `ckanext-gdi-userportal` submodule:
+   From the root of the `ckanext-gdi-userportal` clone (`src/ckanext-gdi-userportal`):
    `uv run --no-project --with pyyaml --with sqlalchemy --with pytest python -I -m pytest ckanext/gdi_userportal/tests/profile_packs`
 6. Enable it with `GDI_METADATA_PROFILES`, recreate the container and check the schema (below).
 
@@ -378,14 +378,14 @@ stack and keeps `gdi_current`; **B** turns on R8. Do A first, and do not combine
 
 | Component | Needs | If it is missing |
 |---|---|---|
-| The three extensions | The same revision set as this repository's submodules: the start script calls the generator and the Solr sync of `ckanext-gdi-userportal`, and the profiles name RDF profiles of `ckanext-dcat` and `ckanext-fairdatapoint`. Update all three together. | The start stops: `profile '<name>' needs RDF profiles that are not installed: …`. This check is the guard against an old `ckanext-dcat`; there is no version check. |
+| The three extensions | The same release set: the start script calls the generator and the Solr sync of `ckanext-gdi-userportal`, and the profiles name RDF profiles of `ckanext-dcat` and `ckanext-fairdatapoint`. Update all three together. | The start stops: `profile '<name>' needs RDF profiles that are not installed: …`. This check is the guard against an old `ckanext-dcat`; there is no version check. |
 | Plugin order | `gdi_userportal` before `scheming_datasets` in `CKAN__PLUGINS` | Pages work but show the scheming defaults (see *Select profiles*) |
 | Solr core | One `solr_schema sync` per start; a refused change needs the sequence below | Exit 2 or 3 in the log, see *Solr schema* |
 | Discovery Service | The version that reads the R8 shapes (Discovery Service #502) before R8 is turned on | It fails on R8 datasets (HTTP 500) |
 | Frontend | The version that reads the new response shape before that Discovery Service is deployed. The shape changes for every deployment, `gdi_current` ones included (lists where it had one value, `rights` as objects, `dcatTypes`). | Empty or wrong fields on the dataset page |
 
 The image still pins the extension tags it was last released with: until the pin change lands, a
-production image cannot take these steps, only the dev stack (submodules) can.
+production image cannot take these steps, only the dev stack (the clones in `src/`) can.
 
 ### The Solr sequence
 
@@ -409,10 +409,10 @@ bin/ckan search-index rebuild             # after A: now. After B: only once eve
 
 1. **Back up the database.** The Solr index can be rebuilt from it.
 2. **Deploy the frontend, then the Discovery Service** that read the new shape.
-3. **Update the extensions**: check out the submodules at the pinned revisions with `git submodule update --init`
-   (to move an extension to a newer revision, check that revision out inside `src/<extension>` and commit the new
-   pointer in this repository), then run `bin/restart`: the start script reinstalls the extensions in `src/` with
-   the pins applied (README, section 5). Check `CKAN__PLUGINS` for the plugin
+3. **Update the extensions**: in the dev stack, check the release you want out inside `src/<extension>` (the tags
+   `ckan/Dockerfile` pins are the ones the image ships), then run `bin/restart`: the start script reinstalls the
+   extensions in `src/` with the pins applied (README, section 5). A production image already contains the
+   releases its Dockerfile pins. Check `CKAN__PLUGINS` for the plugin
    order. Leave `GDI_METADATA_PROFILES` unset: it keeps the existing model (`gdi_current`).
 4. **Recreate the container** (`bin/compose up -d --force-recreate ckan-dev`). The start regenerates the schema
    and syncs the core. In the dev stack the start script lives in the `/srv/app` volume, so an image rebuild

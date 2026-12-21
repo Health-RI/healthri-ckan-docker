@@ -41,7 +41,8 @@ lists every variable with its default and is the file to copy.
   * If your clone still has a tracked `.env`, copy it before you pull (`cp .env .env.mine`): the pull that stops
     tracking it deletes an unmodified copy, and refuses to run while you have local changes in it. Put it back
     afterwards (`mv .env.mine .env`).
-* Ensure git submodules are pulled correctly after clone healthri-ckan-docker: `git submodule update --init`
+* Clone the extensions into `src/`: `bin/clone-extensions` (default branches) or `bin/clone-extensions v1.0.0` (a release).
+  `src/` is not tracked by this repository, and an existing clone is never touched. Section 5 explains how the stack uses them.
 * `ckan-dev` is built for `linux/amd64` in `docker-compose.yml`, so it also runs on Apple Silicon.
 
 ## 3. Useful commands
@@ -128,11 +129,9 @@ database over the compose network as `db`, so nothing else needs the host port.
 ## 6. Adding an extension
 
 The current agreement is:
-* Fork all the branches from the extension's repo into [GitHub Health-RI](https://github.com/Health-RI).
-* Create and push a new branch following this standard: `user-portal-{original branch name/tag name}`.
-  Prefer a release/tag branch over main/master, to avoid untested changes.
-* Add a git submodule: `git submodule add {git_ssh_url} src/ckanext-{extension}`.
-* Add the branch reference to `.gitmodules`, if it is not there yet.
+* Fork the extension's repo into [GitHub Health-RI](https://github.com/Health-RI) and give it a release workflow like
+  the other `healthri-ckanext-*` repositories (see *Releasing* below).
+* For development, clone it into `src/ckanext-{extension}` (add it to `bin/clone-extensions` if everyone needs it).
 * Configure the extension via environment variables or via a setup script. Setup scripts go into `ckan/docker-entrypoint.d/`; see the README there for the run order.
 * Ensure the extension works in the dev stack (section 5).
 * Add it to the production image: install it with pip from its git tag in `ckan/Dockerfile`.

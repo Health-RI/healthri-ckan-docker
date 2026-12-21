@@ -7,8 +7,8 @@ SPDX-License-Identifier: CC-BY-4.0
 # Contributing to CKAN for GDI - User Portal
 
 Thanks for contributing. This repository builds the CKAN images for the GDI User Portal and the
-development stack around them. The extension code lives in submodules under `src/`, so first decide
-where a change belongs.
+development stack around them. The extension code lives in repositories of its own, cloned under `src/`, so first
+decide where a change belongs.
 
 ## Code of Conduct
 
@@ -21,8 +21,8 @@ organisation on GitHub.
 - **This repository**: Docker images, the compose stack, start scripts, entrypoint scripts and the
   environment contract in `.env.example`.
 - **An extension** (`src/ckanext-*`): schemas, RDF mapping, harvesters, the Solr schema. Make the change
-  and its pull request in the extension's repository, then update the submodule pointer here in a
-  separate commit.
+  and its pull request in the extension's repository. This repository only names the release it ships, in the
+  pins of `ckan/Dockerfile`; change those in a separate commit after the extension is released.
 
 ## Setting up
 
@@ -31,7 +31,7 @@ organisation on GitHub.
    aside before you pull: the pull that stops tracking it deletes an unmodified copy, and refuses to run while you
    have local changes in it.
 2. Install Docker with Compose v2.
-3. Check out the submodules: `git submodule update --init`.
+3. Clone the extensions into `src/`: `bin/clone-extensions`.
 4. Build and start the stack: `bin/compose build`, then `bin/compose up`.
 
 The README describes the commands and the services in more detail.
