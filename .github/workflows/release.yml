@@ -55,7 +55,6 @@ jobs:
       contents: write # push the tag, create the release
       checks: read # read the result of test-summary
       packages: write # push the image
-      security-events: write # upload the Trivy SARIF to the Security tab
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -141,25 +140,19 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # The Security tab is fed by trivy.yml on every push to main; this release scan only has to log and gate.
       - name: Trivy scan (report)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
           image-ref: ${{ env.LOCAL_IMAGE }}
-          format: sarif
-          output: trivy-results.sarif
+          format: table
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           trivyignores: .trivyignore.yaml
           vuln-type: os,library
           hide-progress: true
           exit-code: "0"
-
-      - name: Upload the Trivy results to the Security tab
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: trivy-results.sarif
-          category: trivy
 
       # Accepted findings go in .trivyignore.yaml with a statement saying why, and an expiry date.
       - name: Trivy scan (fail on CRITICAL)
