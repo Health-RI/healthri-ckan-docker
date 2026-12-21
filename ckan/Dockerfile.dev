@@ -4,7 +4,8 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-FROM ckan/ckan-dev:2.11.7
+# CKAN 2.11 on Python 3.11 (3.10 is end of life).
+FROM ckan/ckan-dev:2.11.8-py3.11
 
 # uv installs the Python packages: it is much faster than pip. It lives in /opt/uv and not in /usr/local/bin,
 # because the stack mounts a volume over that directory. UV_PIP_SYSTEM_PYTHON installs into the Python of the image,

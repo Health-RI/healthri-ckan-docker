@@ -44,6 +44,10 @@ lists every variable with its default and is the file to copy.
 * Clone the extensions into `src/`: `bin/clone-extensions` (default branches) or `bin/clone-extensions v1.0.0` (a release).
   `src/` is not tracked by this repository, and an existing clone is never touched. Section 5 explains how the stack uses them.
 * `ckan-dev` is built for `linux/amd64` in `docker-compose.yml`, so it also runs on Apple Silicon.
+* The images run CKAN 2.11 on Python 3.11 (3.10 is end of life). A dev stack that was started on the Python 3.10
+  images keeps its packages in the `site_packages` and `home_dir` volumes, which would shadow the new image: stop it
+  and remove them once (`bin/compose down`, then `docker volume rm <project>_site_packages <project>_home_dir`;
+  `docker volume ls` shows the project name). Your database, Solr index and uploads are in other volumes and stay.
 
 ## 3. Useful commands
 

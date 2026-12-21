@@ -4,13 +4,8 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-FROM ckan/ckan-base:2.11.7
-
-# The extensions of Health-RI this image ships: release tags (vX.Y.Z) of their repositories. The release workflow
-# refuses anything else, and names these versions in the release notes.
-ARG USERPORTAL_VERSION=v1.0.0
-ARG DCAT_VERSION=v1.0.0
-ARG FAIRDATAPOINT_VERSION=v1.0.0
+# CKAN 2.11 on Python 3.11 (3.10 is end of life).
+FROM ckan/ckan-base:2.11.8-py3.11
 
 # uv installs the Python packages: it is much faster than pip. It lives in /opt/uv and not in /usr/local/bin,
 # because the development stack mounts a volume over that directory. UV_PIP_SYSTEM_PYTHON installs into the Python
@@ -23,15 +18,14 @@ ENV PATH="/opt/uv:${PATH}" \
 
 USER root
 RUN chown -R ckan:ckan-sys ${APP_DIR}
-# The base image is rebuilt rarely, so Debian security fixes (libexpat1 and others) trail it.
-# hadolint ignore=DL3005
-RUN apt-get update \
- && apt-get upgrade -y --no-install-recommends \
- && rm -rf /var/lib/apt/lists/*
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_ROOT_USER_ACTION=ignore \
     PIP_SRC=${APP_DIR}/src
+
+# The layers below are ordered by how often they change, so a rebuild from cache only redoes what changed: the
+# pins and the upstream extensions (rarely), then the Health-RI extensions (every release of one), then the
+# operating system packages (always rebuilt by a release, see APT_CACHE_BUST), then the configuration.
 
 # Security pins (certifi, PyJWT and others; see requirements-pins.txt for the CVEs).
 # The pins are installed with their hashes first (--require-hashes, --no-deps: only the pins are hashed). Every
@@ -39,14 +33,15 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
 # checks against the pins), so no plugin can move a pin; a last step checks that none did.
 COPY --chown=ckan-sys:ckan-sys requirements-pins.txt requirements-constraints.txt ${APP_DIR}/
 
-# ckanext-scheming and ckanext-fluent are pinned to commits, not to a release tag. The scheming commit is the
-# merge of PR #459 (CKAN 2.12 support) and the fluent one carries the 2.12 support (PR #62) and its
-# text-empty fix (PR #64). They are chosen ahead of the CKAN upgrade: the image still runs CKAN 2.11, so
+# The upstream extensions. ckanext-scheming and ckanext-fluent are pinned to commits, not to a release tag. The
+# scheming commit is the merge of PR #459 (CKAN 2.12 support) and the fluent one carries the 2.12 support (PR #62)
+# and its text-empty fix (PR #64). They are chosen ahead of the CKAN upgrade: the image still runs CKAN 2.11, so
 # nothing at runtime needs them yet. The scheming commit is 50 commits past the 3.1.0 tag; among them is
 # nested repeating_subfields in the web form (PR #446), which the generated schemas use.
-# uv installs editable only from a directory, not from a git URL: each extension that is installed editable (as
-# before: its source stays in ${PIP_SRC}, next to CKAN) is fetched at its tag or commit first. A shallow fetch of
-# one ref works for a tag and for a commit.
+#
+# uv installs editable only from a directory, not from a git URL: each extension that is installed editable (its
+# source stays in ${PIP_SRC}, next to CKAN) is fetched at its tag or commit first. A shallow fetch of one ref works
+# for a tag and for a commit.
 #
 # The requirements of the extensions are installed as well, without their editable git lines: the requirements of
 # ckanext-fluent name ckanext-scheming at the head of its default branch, which would replace the commit pinned
@@ -58,9 +53,6 @@ RUN set -eux; \
         git -C "${PIP_SRC}/$1" fetch --quiet --depth 1 origin "$3"; \
         git -C "${PIP_SRC}/$1" checkout --quiet FETCH_HEAD; \
     }; \
-    fetch ckanext-gdi-userportal https://github.com/Health-RI/healthri-ckanext-userportal.git "${USERPORTAL_VERSION}"; \
-    fetch ckanext-dcat https://github.com/Health-RI/healthri-ckanext-dcat.git "${DCAT_VERSION}"; \
-    fetch ckanext-fairdatapoint https://github.com/Health-RI/healthri-ckanext-fairdatapoint.git "${FAIRDATAPOINT_VERSION}"; \
     fetch ckanext-dataset-series https://github.com/ckan/ckanext-dataset-series.git v0.1.1; \
     fetch ckanext-harvest https://github.com/ckan/ckanext-harvest.git v1.6.2; \
     fetch ckanext-fluent https://github.com/ckan/ckanext-fluent.git eb5581ac952cd1d0d3ceac78b43adb97e7068895; \
@@ -68,19 +60,13 @@ RUN set -eux; \
         -r "${APP_DIR}/requirements-pins.txt"; \
     uv pip install --upgrade -c "${APP_DIR}/requirements-constraints.txt" pip "setuptools<82,>=44.1.0" wheel; \
     uv pip install -c "${APP_DIR}/requirements-constraints.txt" \
-        -e "${PIP_SRC}/ckanext-gdi-userportal" \
-        -e "${PIP_SRC}/ckanext-dcat" \
         -e "${PIP_SRC}/ckanext-dataset-series" \
         -e "${PIP_SRC}/ckanext-harvest" \
         'ckanext-scheming[requirements] @ git+https://github.com/ckan/ckanext-scheming.git@ea79dc58bf1b0019e4336c5d2c2925aa9d7f39ed' \
-        -e "${PIP_SRC}/ckanext-fairdatapoint" \
         -e "${PIP_SRC}/ckanext-fluent"; \
     for requirement in \
-        ckanext-gdi-userportal \
-        ckanext-dcat \
         ckanext-dataset-series \
         ckanext-harvest \
-        ckanext-fairdatapoint \
         ckanext-fluent \
     ; do \
         req_file="${APP_DIR}/src/${requirement}/requirements.txt"; \
@@ -95,28 +81,65 @@ RUN set -eux; \
         pytest-ckan \
         'factory-boy>=2'; \
     chown -R ckan:ckan-sys \
-        "${PIP_SRC}/ckanext-gdi-userportal" \
-        "${PIP_SRC}/ckanext-dcat" \
-        "${PIP_SRC}/ckanext-fairdatapoint" \
         "${PIP_SRC}/ckanext-dataset-series" \
         "${PIP_SRC}/ckanext-harvest" \
         "${PIP_SRC}/ckanext-fluent"; \
     uv pip check
 
-# No plugin install may have moved a pin: every constraint is still the installed version. Names are compared
-# in their normalised form (lower case, dashes), the way uv prints them.
+# The extensions of Health-RI this image ships: release tags (vX.Y.Z) of their repositories, fetched and installed
+# editable like the upstream ones. The release workflow refuses anything else, and names these versions in the
+# release notes. The ARG lines sit here so that changing one only invalidates this layer and the ones after it.
+ARG USERPORTAL_VERSION=v1.0.0
+ARG DCAT_VERSION=v1.0.0
+ARG FAIRDATAPOINT_VERSION=v1.0.0
 RUN set -eux; \
+    fetch() { \
+        git init --quiet "${PIP_SRC}/$1"; \
+        git -C "${PIP_SRC}/$1" remote add origin "$2"; \
+        git -C "${PIP_SRC}/$1" fetch --quiet --depth 1 origin "$3"; \
+        git -C "${PIP_SRC}/$1" checkout --quiet FETCH_HEAD; \
+    }; \
+    fetch ckanext-gdi-userportal https://github.com/Health-RI/healthri-ckanext-userportal.git "${USERPORTAL_VERSION}"; \
+    fetch ckanext-dcat https://github.com/Health-RI/healthri-ckanext-dcat.git "${DCAT_VERSION}"; \
+    fetch ckanext-fairdatapoint https://github.com/Health-RI/healthri-ckanext-fairdatapoint.git "${FAIRDATAPOINT_VERSION}"; \
+    uv pip install -c "${APP_DIR}/requirements-constraints.txt" \
+        -e "${PIP_SRC}/ckanext-gdi-userportal" \
+        -e "${PIP_SRC}/ckanext-dcat" \
+        -e "${PIP_SRC}/ckanext-fairdatapoint"; \
+    for requirement in \
+        ckanext-gdi-userportal \
+        ckanext-dcat \
+        ckanext-fairdatapoint \
+    ; do \
+        req_file="${APP_DIR}/src/${requirement}/requirements.txt"; \
+        if [ -f "${req_file}" ]; then \
+            grep -vE '^[[:space:]]*-e[[:space:]]+git\+' "${req_file}" > /tmp/requirements.txt || true; \
+            if [ -s /tmp/requirements.txt ]; then \
+                uv pip install -c "${APP_DIR}/requirements-constraints.txt" -r /tmp/requirements.txt; \
+            fi; \
+        fi; \
+    done; \
+    chown -R ckan:ckan-sys \
+        "${PIP_SRC}/ckanext-gdi-userportal" \
+        "${PIP_SRC}/ckanext-dcat" \
+        "${PIP_SRC}/ckanext-fairdatapoint"; \
+    uv pip check; \
     uv pip freeze | tr 'A-Z_' 'a-z-' | sort > /tmp/frozen; \
     tr 'A-Z_' 'a-z-' < "${APP_DIR}/requirements-constraints.txt" | while IFS= read -r pin; do \
         grep -qxF "$pin" /tmp/frozen || { echo "pin moved or missing: $pin"; exit 1; }; \
     done; \
-    rm /tmp/frozen; \
-    uv pip check
+    rm /tmp/frozen
 
-### Install cron and supervisor for the harvester.
-# Upgrade the base image's Debian packages first: ckan-base lags behind Debian security updates.
+### Debian packages, cron and supervisor for the harvester.
+# The base image is rebuilt rarely, so Debian security fixes (libexpat1 and others) trail it: upgrade its packages.
+# Docker caches this layer by its text, so a cached build would keep an old upgrade for as long as the cache lives:
+# the release workflow passes a new APT_CACHE_BUST for every run, which rebuilds this layer (and only the cheap
+# ones after it) with the current packages.
 # Kernel headers are useless in a container and their fixes ship as new packages that upgrade skips, so remove them.
-RUN apt-get update && apt-get upgrade -y \
+ARG APT_CACHE_BUST=
+# hadolint ignore=DL3005
+RUN echo "apt cache bust: ${APT_CACHE_BUST}" \
+    && apt-get update && apt-get upgrade -y --no-install-recommends \
     && apt-get purge -y --auto-remove linux-headers-amd64 \
     && apt-get install -y --no-install-recommends \
     cron \
