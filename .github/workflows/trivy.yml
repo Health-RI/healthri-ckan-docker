@@ -50,6 +50,8 @@ jobs:
           output: trivy-results.sarif
           severity: CRITICAL,HIGH
           ignore-unfixed: true
+          # The findings no release of ours can fix, each with its reason and an expiry date.
+          trivyignores: .trivyignore.yaml
           vuln-type: os,library
           hide-progress: true
           exit-code: "0"

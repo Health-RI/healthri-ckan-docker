@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: 2026 Stichting Health-RI
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Findings in the CKAN image that no release of ours can fix. Each entry names the exact package version, so
+# it stops applying when the package moves, and expires, so that it is looked at again.
+
+vulnerabilities:
+  # pip vendors its own urllib3, msgpack and pkg_resources (setuptools). pip is already the latest release
+  # and cannot be patched in place. The entrypoint needs it (docker-entrypoint.d/00_install_local_extensions.sh),
+  # but CKAN never imports these copies: CKAN's urllib3 is the 2.8.0 from requirements-pins.txt.
+  - id: CVE-2026-97687
+    purls: ["pkg:pypi/urllib3@2.7.0"]
+    statement: Vendored in pip/_vendor; the urllib3 that CKAN imports is 2.8.0.
+    expired_at: 2027-03-31
+  - id: CVE-2026-97688
+    purls: ["pkg:pypi/urllib3@2.7.0"]
+    statement: Vendored in pip/_vendor; the urllib3 that CKAN imports is 2.8.0.
+    expired_at: 2027-03-31
+  - id: CVE-2026-97689
+    purls: ["pkg:pypi/urllib3@2.7.0"]
+    statement: Vendored in pip/_vendor; the urllib3 that CKAN imports is 2.8.0.
+    expired_at: 2027-03-31
+  - id: CVE-2026-114613
+    purls: ["pkg:pypi/msgpack@1.1.2"]
+    statement: Vendored in pip/_vendor, used by pip's cache; nothing else in the image imports msgpack.
+    expired_at: 2027-03-31
+  - id: GHSA-6v7p-g79w-8964
+    purls: ["pkg:pypi/msgpack@1.1.2"]
+    statement: Vendored in pip/_vendor, used by pip's cache; nothing else in the image imports msgpack.
+    expired_at: 2027-03-31
+  - id: CVE-2025-47273
+    purls: ["pkg:pypi/setuptools@70.3.0"]
+    statement: Vendored in pip/_vendor (pkg_resources); pip does not use setuptools' PackageIndex.
+    expired_at: 2027-03-31
+  - id: CVE-2026-59890
+    purls: ["pkg:pypi/setuptools@70.3.0"]
+    statement: Vendored in pip/_vendor (pkg_resources); it builds no sdist.
+    expired_at: 2027-03-31
+  - id: GHSA-xmj3-9gf7-h52w
+    purls: ["pkg:pypi/setuptools@70.3.0"]
+    statement: Vendored in pip/_vendor (pkg_resources); it installs no legacy wheel, and the issue is Windows-only.
+    expired_at: 2027-03-31
+
+  # The setuptools of the image is held below 82: CKAN 2.11 imports pkg_resources, which 82 removed.
+  # The fixes are in 83.0.0 and 84.1.0.
+  - id: CVE-2026-59890
+    purls: ["pkg:pypi/setuptools@81.0.0"]
+    statement: Only when building an sdist, which the image never does at runtime. Needs CKAN to drop pkg_resources.
+    expired_at: 2027-03-31
+  - id: GHSA-xmj3-9gf7-h52w
+    purls: ["pkg:pypi/setuptools@81.0.0"]
+    statement: Windows-only path escape while installing a legacy wheel. Needs CKAN to drop pkg_resources.
+    expired_at: 2027-03-31
+
+  # Bundled in CKAN's own public/ assets. The issue needs remotely loaded data displayed as HTML templates,
+  # which CKAN does not do with select2 (it renders text). Fixed in select2 4.x, which CKAN 2.11 does not ship.
+  - id: CVE-2016-10744
+    purls: ["pkg:npm/select2@3.5.4"]
+    statement: Bundled by CKAN 2.11; its autocomplete formatter escapes remote values.
+    expired_at: 2027-03-31

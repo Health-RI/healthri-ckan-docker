@@ -8,6 +8,11 @@ FROM ckan/ckan-base:2.11.7
 
 USER root
 RUN chown -R ckan:ckan-sys ${APP_DIR}
+# The base image is rebuilt rarely, so Debian security fixes (libexpat1 and others) trail it.
+# hadolint ignore=DL3005
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 USER ckan
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
