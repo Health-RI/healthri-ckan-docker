@@ -99,6 +99,35 @@ jobs:
             python3 -m ckanext.gdi_userportal.profile_packs.generator --output-dir /tmp/generated &&
             test -s /tmp/generated/dataset.yaml'
 
+      # Every plugin the stack enables (CKAN__PLUGINS of .env.example) must load. A broken extension install, for
+      # instance an extension that does not resolve in the ckanext namespace, would otherwise only show when the
+      # container starts.
+      - name: Smoke test, every enabled plugin loads in the image
+        if: matrix.dockerfile == 'Dockerfile'
+        env:
+          IMAGE: ckan-ci:${{ matrix.dockerfile }}
+        run: |
+          plugins=$(sed -nE 's/^CKAN__PLUGINS="?([^"]*)"?$/\1/p' .env.example)
+          test -n "$plugins"
+          docker run --rm -i -e PLUGINS="$plugins" "$IMAGE" python3 - <<'PY'
+          import importlib.metadata as metadata
+          import os
+          import sys
+
+          entry_points = {e.name: e for e in metadata.entry_points(group="ckan.plugins")}
+          names = os.environ["PLUGINS"].split()
+          failed = []
+          for name in names:
+              try:
+                  entry_points[name].load()
+              except Exception as error:  # a missing entry point and a failing import are both failures
+                  failed.append(f"{name}: {error!r}")
+          print(f"{len(names)} plugins checked")
+          if failed:
+              print("\n".join(failed))
+              sys.exit(1)
+          PY
+
   # Not in test-summary: without the SONAR_TOKEN secret the scan is skipped and CI stays green.
   sonar:
     name: SonarCloud scan
