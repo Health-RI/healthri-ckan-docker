@@ -88,19 +88,40 @@ jobs:
           cache-to: type=gha,scope=${{ matrix.dockerfile }},mode=max
 
       # The start scripts run the profile generator before CKAN starts. An image whose pinned
-      # extensions do not contain it would stop at that step, so run it here.
-      # Advisory for the prod image until its pinned extension tags (ckan/Dockerfile) include the
-      # profile packs; remove continue-on-error then. The dev image mounts the extensions from src/,
-      # so there is nothing to check in it.
+      # extensions do not contain it would stop at that step, so run it here. The dev image mounts
+      # the extensions from src/, so there is nothing to check in it.
       - name: Smoke test, the profile generator runs in the image
         if: matrix.dockerfile == 'Dockerfile'
-        continue-on-error: true
         env:
           IMAGE: ckan-ci:${{ matrix.dockerfile }}
         run: |
           docker run --rm -e PYTHONUSERBASE=/srv/app/.local "$IMAGE" sh -c '
             python3 -m ckanext.gdi_userportal.profile_packs.generator --output-dir /tmp/generated &&
             test -s /tmp/generated/dataset.yaml'
+
+  # Not in test-summary: without the SONAR_TOKEN secret the scan is skipped and CI stays green.
+  sonar:
+    name: SonarCloud scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # SonarCloud needs the history to attribute new code
+          fetch-depth: 0
+
+      # Skipped for Dependabot runs and while no SONAR_TOKEN secret exists (secrets are not passed to Dependabot).
+      - name: SonarCloud scan
+        if: github.actor != 'dependabot[bot]' && env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@v8
+        with:
+          skipSignatureVerification: true
+        env:
+          SONAR_HOST_URL: https://sonarcloud.io
 
   # The one check the branch ruleset requires: it fails when any job above failed or was skipped.
   test-summary:
