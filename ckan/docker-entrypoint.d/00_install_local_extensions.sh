@@ -23,29 +23,34 @@ install_local_extensions() {
     echo "[local-extensions] Installing local extensions from ${ext_dir}"
 
     # The security pins constrain every install, so an extension cannot downgrade a pinned package.
-    # pip turns on hash checking for every package when a constraints file has hashes, so the
-    # constraints are the pins without their hashes: requirements-constraints.txt, which CI checks
+    # The constraints are the pins without their hashes: requirements-constraints.txt, which CI checks
     # against the pins.
     if [ ! -s "$pins" ] || [ ! -s "$constraints" ]; then
         echo "[local-extensions] ERROR: cannot read the security pins (${pins}) or their constraints (${constraints})"
         return 1
     fi
 
-    # The hashed install of the pins comes first, as in the Dockerfiles: pip does not check the files of
-    # a package that is already installed, so a hashed install after the extensions would check
-    # nothing. The site_packages volume keeps the packages of its first run, so the pins of the image
-    # never reach a volume that is older than them: only this install brings them there.
+    # uv installs the packages (the images put it in /opt/uv). An image from before uv has none.
+    if ! command -v uv > /dev/null; then
+        echo "[local-extensions] ERROR: uv is not installed: rebuild the image (bin/compose build ckan-dev)"
+        return 1
+    fi
+
+    # The hashed install of the pins comes first, as in the Dockerfiles, so every later install is
+    # constrained by them. The site_packages volume keeps the packages of its first run, so the pins of
+    # the image never reach a volume that is older than them: only this install brings them there.
     echo "[local-extensions] Installing the security pins"
-    pip install --only-binary :all: --require-hashes --no-deps -r "$pins" || failed=1
+    uv pip install --only-binary :all: --require-hashes --no-deps -r "$pins" || failed=1
 
     for ext in "${ext_dir}"/ckanext-*; do
         [ -d "$ext" ] || continue
         echo "[local-extensions] Installing $ext"
+        # An extension with a pyproject.toml carries its requirements there; an older one may still have a file.
         if [ -f "$ext/requirements.txt" ]; then
             echo "[local-extensions] Installing requirements from $ext/requirements.txt"
-            pip install -c "$constraints" -r "$ext/requirements.txt" || failed=1
+            uv pip install -c "$constraints" -r "$ext/requirements.txt" || failed=1
         fi
-        pip install -c "$constraints" -e "$ext" || failed=1
+        uv pip install -c "$constraints" -e "$ext" || failed=1
     done
 
     # The extensions are installed editable, so a change in src/ is live without another install.

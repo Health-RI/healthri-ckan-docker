@@ -6,6 +6,21 @@
 
 FROM ckan/ckan-base:2.11.7
 
+# The extensions of Health-RI this image ships: release tags (vX.Y.Z) of their repositories. The release workflow
+# refuses anything else, and names these versions in the release notes.
+ARG USERPORTAL_VERSION=v1.0.0
+ARG DCAT_VERSION=v1.0.0
+ARG FAIRDATAPOINT_VERSION=v1.0.0
+
+# uv installs the Python packages: it is much faster than pip. It lives in /opt/uv and not in /usr/local/bin,
+# because the development stack mounts a volume over that directory. UV_PIP_SYSTEM_PYTHON installs into the Python
+# of the image, which only root can write, so the installs below run as root.
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /opt/uv/uv
+ENV PATH="/opt/uv:${PATH}" \
+    UV_PIP_SYSTEM_PYTHON=1 \
+    UV_NO_CACHE=1 \
+    UV_LINK_MODE=copy
+
 USER root
 RUN chown -R ckan:ckan-sys ${APP_DIR}
 # The base image is rebuilt rarely, so Debian security fixes (libexpat1 and others) trail it.
@@ -13,20 +28,15 @@ RUN chown -R ckan:ckan-sys ${APP_DIR}
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
-USER ckan
-
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_ROOT_USER_ACTION=ignore \
     PIP_SRC=${APP_DIR}/src
 
 # Security pins (certifi, PyJWT and others; see requirements-pins.txt for the CVEs).
-# pip turns on hash checking for every package as soon as a constraints file has hashes, so the
-# plugin installs below are constrained by the same versions without their hashes
-# (requirements-constraints.txt, which CI checks against the pins). The pins are
-# installed with their hashes first (--no-deps: only the pins are hashed): pip does not check the
-# files of a package that is already installed, so a hashed install after the plugin installs
-# would check nothing. A last step checks that no install moved a pin.
+# The pins are installed with their hashes first (--require-hashes, --no-deps: only the pins are hashed). Every
+# later install is constrained by the same versions without their hashes (requirements-constraints.txt, which CI
+# checks against the pins), so no plugin can move a pin; a last step checks that none did.
 COPY --chown=ckan-sys:ckan-sys requirements-pins.txt requirements-constraints.txt ${APP_DIR}/
 
 # ckanext-scheming and ckanext-fluent are pinned to commits, not to a release tag. The scheming commit is the
@@ -34,18 +44,37 @@ COPY --chown=ckan-sys:ckan-sys requirements-pins.txt requirements-constraints.tx
 # text-empty fix (PR #64). They are chosen ahead of the CKAN upgrade: the image still runs CKAN 2.11, so
 # nothing at runtime needs them yet. The scheming commit is 50 commits past the 3.1.0 tag; among them is
 # nested repeating_subfields in the web form (PR #446), which the generated schemas use.
+# uv installs editable only from a directory, not from a git URL: each extension that is installed editable (as
+# before: its source stays in ${PIP_SRC}, next to CKAN) is fetched at its tag or commit first. A shallow fetch of
+# one ref works for a tag and for a commit.
+#
+# The requirements of the extensions are installed as well, without their editable git lines: the requirements of
+# ckanext-fluent name ckanext-scheming at the head of its default branch, which would replace the commit pinned
+# below (and uv refuses editable git requirements). The old pip build did replace it.
 RUN set -eux; \
-    python -m pip install --no-cache-dir --only-binary :all: --require-hashes --no-deps \
+    fetch() { \
+        git init --quiet "${PIP_SRC}/$1"; \
+        git -C "${PIP_SRC}/$1" remote add origin "$2"; \
+        git -C "${PIP_SRC}/$1" fetch --quiet --depth 1 origin "$3"; \
+        git -C "${PIP_SRC}/$1" checkout --quiet FETCH_HEAD; \
+    }; \
+    fetch ckanext-gdi-userportal https://github.com/Health-RI/healthri-ckanext-userportal.git "${USERPORTAL_VERSION}"; \
+    fetch ckanext-dcat https://github.com/Health-RI/healthri-ckanext-dcat.git "${DCAT_VERSION}"; \
+    fetch ckanext-fairdatapoint https://github.com/Health-RI/healthri-ckanext-fairdatapoint.git "${FAIRDATAPOINT_VERSION}"; \
+    fetch ckanext-dataset-series https://github.com/ckan/ckanext-dataset-series.git v0.1.1; \
+    fetch ckanext-harvest https://github.com/ckan/ckanext-harvest.git v1.6.2; \
+    fetch ckanext-fluent https://github.com/ckan/ckanext-fluent.git eb5581ac952cd1d0d3ceac78b43adb97e7068895; \
+    uv pip install --only-binary :all: --require-hashes --no-deps \
         -r "${APP_DIR}/requirements-pins.txt"; \
-    python -m pip install --upgrade --no-cache-dir -c "${APP_DIR}/requirements-constraints.txt" pip "setuptools<82,>=44.1.0" wheel; \
-    python -m pip install --no-cache-dir -c "${APP_DIR}/requirements-constraints.txt" \
-        -e git+https://github.com/Health-RI/healthri-ckanext-userportal.git@upstream/v1.15.2#egg=ckanext-gdi-userportal \
-        -e git+https://github.com/Health-RI/healthri-ckanext-dcat.git@upstream/v2.6.1#egg=ckanext-dcat \
-        -e git+https://github.com/ckan/ckanext-dataset-series.git@v0.1.1#egg=ckanext-dataset-series \
-        -e git+https://github.com/ckan/ckanext-harvest.git@v1.6.2#egg=ckanext-harvest \
+    uv pip install --upgrade -c "${APP_DIR}/requirements-constraints.txt" pip "setuptools<82,>=44.1.0" wheel; \
+    uv pip install -c "${APP_DIR}/requirements-constraints.txt" \
+        -e "${PIP_SRC}/ckanext-gdi-userportal" \
+        -e "${PIP_SRC}/ckanext-dcat" \
+        -e "${PIP_SRC}/ckanext-dataset-series" \
+        -e "${PIP_SRC}/ckanext-harvest" \
         'ckanext-scheming[requirements] @ git+https://github.com/ckan/ckanext-scheming.git@ea79dc58bf1b0019e4336c5d2c2925aa9d7f39ed' \
-        -e git+https://github.com/Health-RI/healthri-ckanext-fairdatapoint.git@upstream/v1.8.0#egg=ckanext-fairdatapoint \
-        -e git+https://github.com/ckan/ckanext-fluent.git@eb5581ac952cd1d0d3ceac78b43adb97e7068895#egg=ckanext-fluent; \
+        -e "${PIP_SRC}/ckanext-fairdatapoint" \
+        -e "${PIP_SRC}/ckanext-fluent"; \
     for requirement in \
         ckanext-gdi-userportal \
         ckanext-dcat \
@@ -56,29 +85,33 @@ RUN set -eux; \
     ; do \
         req_file="${APP_DIR}/src/${requirement}/requirements.txt"; \
         if [ -f "${req_file}" ]; then \
-            python -m pip install --no-cache-dir -c "${APP_DIR}/requirements-constraints.txt" -r "${req_file}"; \
+            grep -vE '^[[:space:]]*-e[[:space:]]+git\+' "${req_file}" > /tmp/requirements.txt || true; \
+            if [ -s /tmp/requirements.txt ]; then \
+                uv pip install -c "${APP_DIR}/requirements-constraints.txt" -r /tmp/requirements.txt; \
+            fi; \
         fi; \
     done; \
-    python -m pip install --no-cache-dir -c "${APP_DIR}/requirements-constraints.txt" \
+    uv pip install -c "${APP_DIR}/requirements-constraints.txt" \
         pytest-ckan \
         'factory-boy>=2'; \
-    python -m pip check
+    chown -R ckan:ckan-sys \
+        "${PIP_SRC}/ckanext-gdi-userportal" \
+        "${PIP_SRC}/ckanext-dcat" \
+        "${PIP_SRC}/ckanext-fairdatapoint" \
+        "${PIP_SRC}/ckanext-dataset-series" \
+        "${PIP_SRC}/ckanext-harvest" \
+        "${PIP_SRC}/ckanext-fluent"; \
+    uv pip check
 
-# No plugin install may have moved a pin: every constraint is still the installed version.
+# No plugin install may have moved a pin: every constraint is still the installed version. Names are compared
+# in their normalised form (lower case, dashes), the way uv prints them.
 RUN set -eux; \
-    python -m pip freeze --all | tr 'A-Z' 'a-z' | sort > /tmp/frozen; \
-    tr 'A-Z' 'a-z' < "${APP_DIR}/requirements-constraints.txt" | while IFS= read -r pin; do \
+    uv pip freeze | tr 'A-Z_' 'a-z-' | sort > /tmp/frozen; \
+    tr 'A-Z_' 'a-z-' < "${APP_DIR}/requirements-constraints.txt" | while IFS= read -r pin; do \
         grep -qxF "$pin" /tmp/frozen || { echo "pin moved or missing: $pin"; exit 1; }; \
     done; \
     rm /tmp/frozen; \
-    python -m pip check
-
-USER root
-
-# The base image's system-wide certifi is used by anything that runs as root (prerun.py, entrypoint scripts).
-RUN set -eux; \
-    python -m pip install --no-cache-dir --only-binary :all: --require-hashes --upgrade -r "${APP_DIR}/requirements-pins.txt"; \
-    python -m pip check
+    uv pip check
 
 ### Install cron and supervisor for the harvester.
 # Upgrade the base image's Debian packages first: ckan-base lags behind Debian security updates.
