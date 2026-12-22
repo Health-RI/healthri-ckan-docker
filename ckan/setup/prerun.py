@@ -24,6 +24,7 @@ from contextlib import contextmanager
 # not optional: a credential must never reach the output unredacted.
 from ckanext.gdi_userportal.observability.events import log_event
 from ckanext.gdi_userportal.observability.redaction import redact_text
+from ckanext.gdi_userportal.observability.startup import startup_settings
 
 ckan_ini = os.environ.get("CKAN_INI", "/srv/app/ckan.ini")
 
@@ -165,14 +166,19 @@ def check_solr_connection(retry=None):
             say('[prerun] Successfully connected to solr, but CKAN schema not found')
 
 
+# `ckan db version` (ckan/cli/db.py) prints "Current DB version: <ordinal>", styled with ANSI codes on a terminal.
+DB_VERSION_LINE = re.compile(r"Current DB version:\s*(\S+)")
+ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
+
+
 def db_revision(plugin_args):
     """The current revision of a CKAN database plugin, for the db.upgrade event. None when the command fails."""
     try:
         output = subprocess.check_output(["ckan", "-c", ckan_ini, "db", "version"] + plugin_args, stderr=subprocess.STDOUT)
     except (subprocess.CalledProcessError, OSError):
         return None
-    lines = [line.strip() for line in output.decode("utf-8", errors="replace").splitlines() if line.strip()]
-    return redact_text(lines[-1][:200]) if lines else None
+    match = DB_VERSION_LINE.search(ANSI_STYLE.sub("", output.decode("utf-8", errors="replace")))
+    return match.group(1) if match else None
 
 
 def emit_db_event(phase, plugin, started, status, revision=None, level=None):
@@ -335,6 +341,7 @@ def create_sysadmin():
 
 if __name__ == "__main__":
 
+    log_event("startup", **startup_settings(os.environ))
     maintenance = os.environ.get("MAINTENANCE_MODE", "").lower() == "true"
 
     if maintenance:

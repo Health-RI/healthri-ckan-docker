@@ -72,3 +72,26 @@ def test_the_script_has_no_print_of_the_url():
     source = PRERUN.read_text(encoding="utf-8")
     assert "print(sqlalchemy_url)" not in source
     assert "CKAN_SQLALCHEMY_URL" not in [line.strip() for line in source.splitlines() if line.strip().startswith("print(")]
+
+
+def test_db_revision_reads_the_real_version_output(prerun, monkeypatch):
+    # The format of ckan/cli/db.py `version`: click.secho("Current DB version: {}")
+    for output, expected in (
+        (b"Current DB version: 178\n", "178"),
+        (b"\x1b[1m\x1b[32mCurrent DB version: 42\x1b[0m\n", "42"),
+        (b"Current DB version: 1a2b3c4d5e\n", "1a2b3c4d5e"),
+        (b"Current DB version: 0\n", "0"),
+    ):
+        monkeypatch.setattr(prerun.subprocess, "check_output", lambda cmd, output=output, **kw: output)
+        assert prerun.db_revision([]) == expected
+
+
+def test_db_revision_is_none_without_the_line(prerun, monkeypatch):
+    monkeypatch.setattr(prerun.subprocess, "check_output", lambda cmd, **kw: b"Traceback ... no line here\n")
+    assert prerun.db_revision(["-p", "harvest"]) is None
+
+    def fail(cmd, **kw):
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(prerun.subprocess, "check_output", fail)
+    assert prerun.db_revision([]) is None

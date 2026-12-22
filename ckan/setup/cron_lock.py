@@ -22,6 +22,7 @@ With a single replica the lock is always free and the command always runs.
 import argparse
 import configparser
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -29,6 +30,15 @@ import sys
 import redis
 
 KEY_PREFIX = "gdi:cron-lock:"
+# A copy of the credential redaction of ckanext-userportal (observability/redaction.py): this script runs from
+# /opt/gdi, outside the extension's path, and must not print a Redis password that an error message carries.
+_URL_CREDENTIALS = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)([^/\s:@]*):([^/\s@]+)@")
+_KEY_VALUE = re.compile(r"(?i)\b((?:[a-z0-9_.\-]*)(?:password|secret|token)[a-z0-9_.\-]*)(['\"]?\s*[=:]\s*)(['\"]?)([^\s&;,'\"]+)")
+
+
+def redact(text):
+    text = _URL_CREDENTIALS.sub(r"\1***:***@", str(text))
+    return _KEY_VALUE.sub(lambda m: m.group(1) + m.group(2) + m.group(3) + "***", text)
 
 
 def redis_from_ini(ini_path):
@@ -76,7 +86,7 @@ def main(argv=None):
     try:
         got_it = take_lock(redis_from_ini(args.ini), args.name, args.ttl)
     except (redis.RedisError, RuntimeError, KeyError, ValueError) as error:
-        print("[cron-lock] {}: cannot take the lock, not running the job: {}".format(args.name, error))
+        print("[cron-lock] {}: cannot take the lock, not running the job: {}".format(args.name, redact(error)))
         return 1
     if not got_it:
         print("[cron-lock] {}: another replica ran it within the last {}s, skipping".format(args.name, args.ttl))
