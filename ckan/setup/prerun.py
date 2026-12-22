@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
+import logging
 import os
 import sys
 import subprocess
@@ -19,7 +20,17 @@ import re
 import json
 from contextlib import contextmanager
 
+# The extension is installed in the image (the profile generator and the Solr sync need it too), so these imports are
+# not optional: a credential must never reach the output unredacted.
+from ckanext.gdi_userportal.observability.events import log_event
+from ckanext.gdi_userportal.observability.redaction import redact_text
+
 ckan_ini = os.environ.get("CKAN_INI", "/srv/app/ckan.ini")
+
+
+def say(*parts):
+    """print() for this script: every line goes through the redaction of credentials (URLs, passwords, tokens)."""
+    print(redact_text(" ".join(str(part) for part in parts)))
 
 RETRY = 5
 
@@ -42,7 +53,7 @@ def prerun_lock(conn_str=None, key=PRERUN_LOCK_KEY, timeout=PRERUN_LOCK_TIMEOUT,
     """
     conn_str = conn_str or os.environ.get("CKAN_SQLALCHEMY_URL")
     if not conn_str:
-        print("[prerun] CKAN_SQLALCHEMY_URL not defined, not locking")
+        say("[prerun] CKAN_SQLALCHEMY_URL not defined, not locking")
         yield
         return
     conn = psycopg2.connect(conn_str)
@@ -56,13 +67,13 @@ def prerun_lock(conn_str=None, key=PRERUN_LOCK_KEY, timeout=PRERUN_LOCK_TIMEOUT,
                 if cur.fetchone()[0]:
                     break
                 if time.monotonic() >= deadline:
-                    print("[prerun] Another replica held the setup lock for more than {}s, not starting".format(timeout))
+                    say("[prerun] Another replica held the setup lock for more than {}s, not starting".format(timeout))
                     sys.exit(1)
                 if not announced:
-                    print("[prerun] Another replica is running the setup, waiting for it")
+                    say("[prerun] Another replica is running the setup, waiting for it")
                     announced = True
                 time.sleep(poll)
-        print("[prerun] Got the setup lock")
+        say("[prerun] Got the setup lock")
         yield
     finally:
         conn.close()
@@ -71,33 +82,38 @@ def prerun_lock(conn_str=None, key=PRERUN_LOCK_KEY, timeout=PRERUN_LOCK_TIMEOUT,
 def update_plugins():
 
     plugins = os.environ.get("CKAN__PLUGINS", "")
-    print(("[prerun] Setting the following plugins in {}:".format(ckan_ini)))
-    print(plugins)
+    say(("[prerun] Setting the following plugins in {}:".format(ckan_ini)))
+    say(plugins)
     cmd = ["ckan", "config-tool", ckan_ini, "ckan.plugins = {}".format(plugins)]
     subprocess.check_output(cmd, stderr=subprocess.STDOUT)
-    print("[prerun] Plugins set.")
+    say("[prerun] Plugins set.")
     
     
 def update_database():
 
+    # The URL holds the database password: it is written to the ini and never printed (not even on failure).
     sqlalchemy_url = os.environ.get("CKAN_SQLALCHEMY_URL", "")
-    print(("[prerun] Setting the SqlAlchemy URL in {}:".format(ckan_ini)))
-    print(sqlalchemy_url)
+    say("[prerun] Setting the SqlAlchemy URL in {}".format(ckan_ini))
     cmd = [
         "ckan",
         "config-tool",
         ckan_ini,
         "sqlalchemy.url = {}".format(sqlalchemy_url),
     ]
-    subprocess.check_output(cmd, stderr=subprocess.STDOUT)
-    print("[prerun] SqlAlchemy URL set.")
+    try:
+        subprocess.check_output(cmd, stderr=subprocess.STDOUT)
+    except subprocess.CalledProcessError as e:
+        # CalledProcessError.__str__ repeats the command, which holds the URL: report the exit status only
+        say("[prerun] Setting the SqlAlchemy URL failed (exit code {0})".format(e.returncode))
+        raise SystemExit(1)
+    say("[prerun] SqlAlchemy URL set.")
 
 
 def check_main_db_connection(retry=None):
 
     conn_str = os.environ.get("CKAN_SQLALCHEMY_URL")
     if not conn_str:
-        print("[prerun] CKAN_SQLALCHEMY_URL not defined, not checking db")
+        say("[prerun] CKAN_SQLALCHEMY_URL not defined, not checking db")
         return
     return check_db_connection(conn_str, retry)
 
@@ -107,15 +123,15 @@ def check_db_connection(conn_str, retry=None):
     if retry is None:
         retry = RETRY
     elif retry == 0:
-        print("[prerun] Giving up after {} tries...".format(RETRY))
+        say("[prerun] Giving up after {} tries...".format(RETRY))
         sys.exit(1)
 
     try:
         connection = psycopg2.connect(conn_str)
 
     except psycopg2.Error as e:
-        print(str(e))
-        print("[prerun] Unable to connect to the database, waiting...")
+        say(str(e))
+        say("[prerun] Unable to connect to the database, waiting...")
         time.sleep(10)
         check_db_connection(conn_str, retry=retry - 1)
     else:
@@ -127,7 +143,7 @@ def check_solr_connection(retry=None):
     if retry is None:
         retry = RETRY
     elif retry == 0:
-        print("[prerun] Giving up after {} tries...".format(RETRY))
+        say("[prerun] Giving up after {} tries...".format(RETRY))
         sys.exit(1)
 
     url = os.environ.get("CKAN_SOLR_URL", "")
@@ -136,36 +152,61 @@ def check_solr_connection(retry=None):
     try:
         connection = urlopen(search_url)
     except URLError as e:
-        print(str(e))
-        print("[prerun] Unable to connect to solr, waiting...")
+        say(str(e))
+        say("[prerun] Unable to connect to solr, waiting...")
         time.sleep(10)
         check_solr_connection(retry=retry - 1)
     else:
         conn_info = connection.read()
         schema_name = json.loads(conn_info)
         if 'ckan' in schema_name['name']:
-            print('[prerun] Successfully connected to solr and CKAN schema loaded')
+            say('[prerun] Successfully connected to solr and CKAN schema loaded')
         else:
-            print('[prerun] Successfully connected to solr, but CKAN schema not found')
+            say('[prerun] Successfully connected to solr, but CKAN schema not found')
+
+
+def db_revision(plugin_args):
+    """The current revision of a CKAN database plugin, for the db.upgrade event. None when the command fails."""
+    try:
+        output = subprocess.check_output(["ckan", "-c", ckan_ini, "db", "version"] + plugin_args, stderr=subprocess.STDOUT)
+    except (subprocess.CalledProcessError, OSError):
+        return None
+    lines = [line.strip() for line in output.decode("utf-8", errors="replace").splitlines() if line.strip()]
+    return redact_text(lines[-1][:200]) if lines else None
+
+
+def emit_db_event(phase, plugin, started, status, revision=None, level=None):
+    log_event(
+        "db.upgrade." + phase,
+        level=level or logging.INFO,
+        plugin=plugin,
+        status=status,
+        revision=revision,
+        duration_ms=round((time.monotonic() - started) * 1000, 3),
+    )
 
 
 def init_db():
 
     # `db init` is idempotent and required for a fresh database.
     # `db upgrade` applies any pending migrations.
-    print("[prerun] Initializing or upgrading db - start")
+    say("[prerun] Initializing or upgrading db - start")
+    log_event("db.upgrade.start", plugin="ckan", command="init+upgrade")
+    started = time.monotonic()
     try:
         subprocess.check_output(["ckan", "-c", ckan_ini, "db", "init"], stderr=subprocess.STDOUT)
         subprocess.check_output(["ckan", "-c", ckan_ini, "db", "upgrade"], stderr=subprocess.STDOUT)
-        print("[prerun] Initializing or upgrading db - end")
+        say("[prerun] Initializing or upgrading db - end")
+        emit_db_event("finish", "ckan", started, "ok", db_revision([]))
     except subprocess.CalledProcessError as e:
+        emit_db_event("finish", "ckan", started, "error", level=logging.ERROR)
         if "OperationalError" in str(e.output):
-            print("[prerun] Database not ready, waiting a bit before exit...")
+            say("[prerun] Database not ready, waiting a bit before exit...")
             time.sleep(5)
             sys.exit(1)
         else:
-            print(str(e))
-            print(e.output)
+            say(str(e))
+            say(e.output)
             raise e
 
 
@@ -179,20 +220,20 @@ def run_term_translation_migrations(retry=None):
     """
     plugins = os.environ.get("CKAN__PLUGINS", "")
     if "gdi_userportal" not in plugins:
-        print("[prerun] gdi_userportal plugin not enabled; skipping term translation migrations")
+        say("[prerun] gdi_userportal plugin not enabled; skipping term translation migrations")
         return
 
     if retry is None:
         retry = 10
     elif retry == 0:
-        print("[prerun] Term translation migrations failed after retries")
+        say("[prerun] Term translation migrations failed after retries")
         sys.exit(1)
 
     cmd = ["ckan", "-c", ckan_ini, "gdi-userportal", "translations", "migrate"]
-    print("[prerun] Running term translation migrations")
+    say("[prerun] Running term translation migrations")
     try:
         subprocess.check_output(cmd, stderr=subprocess.STDOUT)
-        print("[prerun] Term translation migrations complete")
+        say("[prerun] Term translation migrations complete")
     except subprocess.CalledProcessError as e:
         output = ""
         try:
@@ -202,18 +243,18 @@ def run_term_translation_migrations(retry=None):
 
         # If the schema isn't initialized yet, try to init/upgrade DB then retry.
         if ("term_translation" in output) and (("does not exist" in output) or ("UndefinedTable" in output)):
-            print("[prerun] term_translation table missing; initializing/upgrading CKAN DB and retrying migrations")
+            say("[prerun] term_translation table missing; initializing/upgrading CKAN DB and retrying migrations")
             # Failures are not fatal here: the migration is retried below, and its error is
             # printed if it still fails. db init is idempotent.
             for db_args in (["init"], ["upgrade"], ["upgrade", "-p", "harvest"]):
                 try:
                     subprocess.check_output(["ckan", "-c", ckan_ini, "db"] + db_args, stderr=subprocess.STDOUT)
                 except subprocess.CalledProcessError as db_error:
-                    print("[prerun] 'ckan db {}' failed, continuing:".format(" ".join(db_args)))
-                    print(db_error.output.decode("utf-8", errors="replace") if db_error.output else str(db_error))
+                    say("[prerun] 'ckan db {}' failed, continuing:".format(" ".join(db_args)))
+                    say(db_error.output.decode("utf-8", errors="replace") if db_error.output else str(db_error))
         else:
-            print("[prerun] Term translation migrations failed, will retry")
-            print(output)
+            say("[prerun] Term translation migrations failed, will retry")
+            say(output)
 
         time.sleep(3)
         run_term_translation_migrations(retry=retry - 1)
@@ -221,19 +262,23 @@ def run_term_translation_migrations(retry=None):
 
 def init_db_harvest():
     db_command = ["ckan", "-c", ckan_ini, "db", "upgrade", "-p", "harvest"]
-    print("[prerun] Initializing or upgrading harvest db - start")
+    say("[prerun] Initializing or upgrading harvest db - start")
+    log_event("db.upgrade.start", plugin="harvest", command="upgrade")
+    started = time.monotonic()
     try:
         subprocess.check_output(db_command, stderr=subprocess.STDOUT)
-        print("[prerun] Initializing or upgrading harvest db - end")
+        say("[prerun] Initializing or upgrading harvest db - end")
+        emit_db_event("finish", "harvest", started, "ok", db_revision(["-p", "harvest"]))
     except subprocess.CalledProcessError as e:
+        emit_db_event("finish", "harvest", started, "error", level=logging.ERROR)
         if "OperationalError" in str(e.output):
-            print(e.output)
-            print("[prerun] Database not ready, waiting a bit before exit...")
+            say(e.output)
+            say("[prerun] Database not ready, waiting a bit before exit...")
             time.sleep(5)
             sys.exit(1)
         else:
-            print(str(e))
-            print(e.output)
+            say(str(e))
+            say(e.output)
             raise e
 
 
@@ -250,7 +295,7 @@ def create_sysadmin():
 
         out = subprocess.check_output(command)
         if b"User:None" not in re.sub(rb"\s", b"", out):
-            print("[prerun] Sysadmin user exists, skipping creation")
+            say("[prerun] Sysadmin user exists, skipping creation")
             return
 
         # Create user
@@ -267,18 +312,18 @@ def create_sysadmin():
 
         returncode = subprocess.call(command)
         if returncode == 0:
-            print("[prerun] Created user {0}".format(name))
+            say("[prerun] Created user {0}".format(name))
         else:
-            print("[prerun] Creating user {0} failed (exit code {1})".format(name, returncode))
+            say("[prerun] Creating user {0} failed (exit code {1})".format(name, returncode))
 
         # Make it sysadmin
         command = ["ckan", "-c", ckan_ini, "sysadmin", "add", name]
 
         returncode = subprocess.call(command)
         if returncode == 0:
-            print("[prerun] Made user {0} a sysadmin".format(name))
+            say("[prerun] Made user {0} a sysadmin".format(name))
         else:
-            print("[prerun] Making user {0} a sysadmin failed (exit code {1})".format(name, returncode))
+            say("[prerun] Making user {0} a sysadmin failed (exit code {1})".format(name, returncode))
 
         # cleanup permissions
         # We're running as root before pivoting to uwsgi and dropping privs
@@ -286,14 +331,14 @@ def create_sysadmin():
 
         command = ["chown", "-R", "ckan:ckan-sys", data_dir]
         subprocess.call(command)
-        print("[prerun] Ensured storage directory is owned by ckan")
+        say("[prerun] Ensured storage directory is owned by ckan")
 
 if __name__ == "__main__":
 
     maintenance = os.environ.get("MAINTENANCE_MODE", "").lower() == "true"
 
     if maintenance:
-        print("[prerun] Maintenance mode, skipping setup...")
+        say("[prerun] Maintenance mode, skipping setup...")
     else:
         update_plugins()
         update_database()

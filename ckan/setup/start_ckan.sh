@@ -18,6 +18,9 @@ run_entrypoint_scripts
 # --need-app: a worker that cannot load CKAN (the database is down) makes uwsgi exit, so the container
 # restarts and prerun.py waits for the database, instead of uwsgi answering 500 until someone
 # restarts it (see README 3.6).
+# uwsgi's own request log stays off (-L): it would write the client address without truncation (with
+# --log-x-forwarded-for) or the proxy address, and a second line per request. The request log is the JSON line
+# that ckanext-userportal writes per request (ckanext/gdi_userportal/observability/request_log.py).
 UWSGI_OPTS="--socket /tmp/uwsgi.sock \
             --wsgi-file /srv/app/wsgi.py \
             --module wsgi:application \
