@@ -4,13 +4,16 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
+# uv is a build stage of its own, so that Dependabot (which updates FROM lines) keeps its version current.
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
+
 # CKAN 2.11 on Python 3.11 (3.10 is end of life).
 FROM ckan/ckan-dev:2.11.8-py3.11
 
 # uv installs the Python packages: it is much faster than pip. It lives in /opt/uv and not in /usr/local/bin,
 # because the stack mounts a volume over that directory. UV_PIP_SYSTEM_PYTHON installs into the Python of the image,
 # which only root can write: the installs below and docker-entrypoint.d/00_install_local_extensions.sh run as root.
-COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /opt/uv/uv
+COPY --from=uv /uv /opt/uv/uv
 ENV PATH="/opt/uv:${PATH}" \
     UV_PIP_SYSTEM_PYTHON=1 \
     UV_NO_CACHE=1 \
