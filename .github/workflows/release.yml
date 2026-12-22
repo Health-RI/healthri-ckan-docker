@@ -132,9 +132,10 @@ jobs:
           push: false
           load: true
           # A new value for every run: Docker would otherwise reuse the cached apt-get upgrade layer, with its old
-          # Debian packages, for as long as the cache lives.
+          # Debian packages, and the cached clone of the extensions (a tag that moved), for as long as the cache lives.
           build-args: |
             APT_CACHE_BUST=${{ github.run_id }}
+            EXTENSIONS_CACHE_BUST=${{ github.run_id }}
           tags: ${{ env.LOCAL_IMAGE }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
@@ -176,6 +177,7 @@ jobs:
           push: true
           build-args: |
             APT_CACHE_BUST=${{ github.run_id }}
+            EXTENSIONS_CACHE_BUST=${{ github.run_id }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

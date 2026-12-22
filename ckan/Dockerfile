@@ -94,7 +94,11 @@ RUN set -eux; \
 ARG USERPORTAL_VERSION=v1.0.0
 ARG DCAT_VERSION=v1.0.0
 ARG FAIRDATAPOINT_VERSION=v1.0.0
-RUN set -eux; \
+# A tag can be moved (a release is done again), and Docker caches this layer by its text, so a cached build would keep
+# the code of the old tag. The release workflow passes a new EXTENSIONS_CACHE_BUST for every run: the layer is fetched again.
+ARG EXTENSIONS_CACHE_BUST=
+RUN echo "extensions cache bust: ${EXTENSIONS_CACHE_BUST}"; \
+    set -eux; \
     fetch() { \
         git init --quiet "${PIP_SRC}/$1"; \
         git -C "${PIP_SRC}/$1" remote add origin "$2"; \
