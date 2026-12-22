@@ -27,7 +27,7 @@ running the stack? Start at [Updating an existing deployment](#updating-an-exist
   `--delete` is given.
 - The export selector `?metadata_profile=<pack>` is not implemented. See *Known limits*.
 
-How it works: each profile is a *pack* in `ckanext-gdi-userportal`. When the
+How it works: each profile is a *pack* in `ckanext-userportal`. When the
 container starts, a generator merges the schema fragments of the enabled packs into one scheming
 `dataset` schema (scheming 3.1.0 cannot compose schemas at runtime) and writes the CKAN config the
 rest of the stack reads. CKAN and Solr field names are the same in every profile; only the RDF
@@ -75,7 +75,7 @@ differently without a declared precedence, or a pack that names an RDF profile t
 installed.
 
 **The order matters for the fields R8 defines differently.** The `redefines` list of
-`healthdcat_r8.yaml` (in `ckanext/gdi_userportal/profile_packs/packs/` of `ckanext-gdi-userportal`)
+`healthdcat_r8.yaml` (in `ckanext/gdi_userportal/profile_packs/packs/` of `ckanext-userportal`)
 names them; the contact point, the location, the agents, the activity, the relationship and the data
 service are the structural ones, and the `profile_packs` README in the same package describes each. What only `gdi_current` has (the HealthDCAT-AP publisher type and note, the dataset
 license, the identifier and country of an agent, the name of a contact point, the label of a location)
@@ -100,7 +100,7 @@ the form, and any IRI is accepted and stored, also from a harvest. Migration
 runs with the other term translation migrations. Its mandatory properties are generated from the
 model's SHACL shapes. A harvest source selects it with `{"metadata_profile": "health_ri_v2_1"}`, also
 a FAIR Data Point source. To load the model's `knownGood.ttl` example, serve it over HTTP and add a
-`dcat_rdf` source. The `profile_packs` README of `ckanext-gdi-userportal` describes the fields.
+`dcat_rdf` source. The `profile_packs` README of `ckanext-userportal` describes the fields.
 
 **Plugin order.** `gdi_userportal` has to be listed before `scheming_datasets` in `ckan.plugins`
 (`CKAN__PLUGINS`). CKAN gives the plugin listed first the precedence for templates, and the
@@ -261,7 +261,7 @@ The mandatory properties of `healthdcat_r8` are **generated** from R8's own
 
 ## Add a profile
 
-Details and the merge rules are in the `profile_packs` README of `ckanext-gdi-userportal`
+Details and the merge rules are in the `profile_packs` README of `ckanext-userportal`
 (`ckanext/gdi_userportal/profile_packs/README.md` in that repository).
 
 1. **Fragments**: put the scheming fields the pack needs under `profile_packs/fragments/`. Reuse the
@@ -279,7 +279,7 @@ Details and the merge rules are in the `profile_packs` README of `ckanext-gdi-us
    `classes: {distribution, series}` for the properties a profile makes mandatory on those classes (R8 takes
    them from its SHACL shapes, not from the cardinality rules); they are copied into the generated file.
 5. **Tests** (host, no CKAN needed):
-   From the root of the `ckanext-gdi-userportal` clone (`src/ckanext-gdi-userportal`):
+   From the root of the `ckanext-userportal` clone (`src/ckanext-userportal`):
    `uv run --no-project --with pyyaml --with sqlalchemy --with pytest python -I -m pytest ckanext/gdi_userportal/tests/profile_packs`
 6. Enable it with `GDI_METADATA_PROFILES`, recreate the container and check the schema (below).
 
@@ -365,12 +365,12 @@ applied by the start; it is refused and the sync exits with a class that the sta
 The sync prints what it refused and the sequence that fixes it, and ends with one `summary:` line. Check the
 `[solr-schema]` lines of the container log after every start. The sequence for refused changes is in
 *Updating an existing deployment*. Preview any run with `--dry-run`; details in
-`src/ckanext-gdi-userportal/ckanext/gdi_userportal/profile_packs/README.md`.
+`src/ckanext-userportal/ckanext/gdi_userportal/profile_packs/README.md`.
 
 ## Updating an existing deployment
 
 For a developer or operator updating a running stack. It touches three extensions
-(`ckanext-gdi-userportal`, `ckanext-dcat`, `ckanext-fairdatapoint`), the start scripts, the Solr core,
+(`ckanext-userportal`, `ckanext-dcat`, `ckanext-fairdatapoint`), the start scripts, the Solr core,
 the Discovery Service and the frontend, so the order matters. Two moves are separate: **A** updates the
 stack and keeps `gdi_current`; **B** turns on R8. Do A first, and do not combine them.
 
@@ -378,7 +378,7 @@ stack and keeps `gdi_current`; **B** turns on R8. Do A first, and do not combine
 
 | Component | Needs | If it is missing |
 |---|---|---|
-| The three extensions | The same release set: the start script calls the generator and the Solr sync of `ckanext-gdi-userportal`, and the profiles name RDF profiles of `ckanext-dcat` and `ckanext-fairdatapoint`. Update all three together. | The start stops: `profile '<name>' needs RDF profiles that are not installed: …`. This check is the guard against an old `ckanext-dcat`; there is no version check. |
+| The three extensions | The same release set: the start script calls the generator and the Solr sync of `ckanext-userportal`, and the profiles name RDF profiles of `ckanext-dcat` and `ckanext-fairdatapoint`. Update all three together. | The start stops: `profile '<name>' needs RDF profiles that are not installed: …`. This check is the guard against an old `ckanext-dcat`; there is no version check. |
 | Plugin order | `gdi_userportal` before `scheming_datasets` in `CKAN__PLUGINS` | Pages work but show the scheming defaults (see *Select profiles*) |
 | Solr core | One `solr_schema sync` per start; a refused change needs the sequence below | Exit 2 or 3 in the log, see *Solr schema* |
 | Discovery Service | The version that reads the R8 shapes (Discovery Service #502) before R8 is turned on | It fails on R8 datasets (HTTP 500) |

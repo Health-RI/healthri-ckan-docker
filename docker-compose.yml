@@ -69,7 +69,7 @@ services:
      
   solr:
     build:
-      context: src/ckanext-gdi-userportal/solr/
+      context: src/ckanext-userportal/solr/
     volumes:
       - solr_data:/var/solr
     restart: unless-stopped

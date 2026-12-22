@@ -99,15 +99,15 @@ RUN set -eux; \
         git -C "${PIP_SRC}/$1" fetch --quiet --depth 1 origin "$3"; \
         git -C "${PIP_SRC}/$1" checkout --quiet FETCH_HEAD; \
     }; \
-    fetch ckanext-gdi-userportal https://github.com/Health-RI/healthri-ckanext-userportal.git "${USERPORTAL_VERSION}"; \
+    fetch ckanext-userportal https://github.com/Health-RI/healthri-ckanext-userportal.git "${USERPORTAL_VERSION}"; \
     fetch ckanext-dcat https://github.com/Health-RI/healthri-ckanext-dcat.git "${DCAT_VERSION}"; \
     fetch ckanext-fairdatapoint https://github.com/Health-RI/healthri-ckanext-fairdatapoint.git "${FAIRDATAPOINT_VERSION}"; \
     uv pip install -c "${APP_DIR}/requirements-constraints.txt" \
-        -e "${PIP_SRC}/ckanext-gdi-userportal" \
+        -e "${PIP_SRC}/ckanext-userportal" \
         -e "${PIP_SRC}/ckanext-dcat" \
         -e "${PIP_SRC}/ckanext-fairdatapoint"; \
     for requirement in \
-        ckanext-gdi-userportal \
+        ckanext-userportal \
         ckanext-dcat \
         ckanext-fairdatapoint \
     ; do \
@@ -120,7 +120,7 @@ RUN set -eux; \
         fi; \
     done; \
     chown -R ckan:ckan-sys \
-        "${PIP_SRC}/ckanext-gdi-userportal" \
+        "${PIP_SRC}/ckanext-userportal" \
         "${PIP_SRC}/ckanext-dcat" \
         "${PIP_SRC}/ckanext-fairdatapoint"; \
     uv pip check; \

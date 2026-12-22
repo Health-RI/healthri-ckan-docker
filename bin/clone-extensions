@@ -6,7 +6,7 @@
 
 # Clone the Health-RI extensions into src/, where the development stack mounts them
 # (docker-compose.yml: ./src -> /srv/app/src_extensions). src/ is not tracked by this repository: every
-# developer owns the clones, and the compose file builds the Solr image from the one of ckanext-gdi-userportal.
+# developer owns the clones, and the compose file builds the Solr image from the one of ckanext-userportal.
 #
 #   bin/clone-extensions          clone what is missing, on the default branch of each repository
 #   bin/clone-extensions v1.0.0   clone what is missing, at a release tag (or any branch or tag)
@@ -18,7 +18,7 @@ REF="${1:-}"
 
 # directory under src/  <-  repository
 EXTENSIONS=(
-    "ckanext-gdi-userportal Health-RI/healthri-ckanext-userportal"
+    "ckanext-userportal Health-RI/healthri-ckanext-userportal"
     "ckanext-dcat Health-RI/healthri-ckanext-dcat"
     "ckanext-fairdatapoint Health-RI/healthri-ckanext-fairdatapoint"
 )

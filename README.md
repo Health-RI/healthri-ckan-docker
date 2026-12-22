@@ -23,7 +23,7 @@ The services of the development stack (`docker-compose.yml`) are:
 
 * `ckan-dev`: CKAN built from `ckan/Dockerfile.dev`, with the extensions of `src/` mounted in.
 * `db`: PostgreSQL. Database files are stored in a named volume.
-* `solr`: CKAN's [pre-configured Solr image](https://github.com/ckan/ckan-solr), with the schema of `ckanext-gdi-userportal`. Index data is stored in a named volume.
+* `solr`: CKAN's [pre-configured Solr image](https://github.com/ckan/ckan-solr), with the schema of `ckanext-userportal`. Index data is stored in a named volume.
 * `redis`: standard Redis image, used by the harvester.
 
 CKAN and all the components are configured using environment variables. Compose reads them from `.env`

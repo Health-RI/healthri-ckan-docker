@@ -57,11 +57,16 @@ install_local_extensions() {
     # Say where each one is imported from: a copy left in site-packages by an older install would shadow it.
     for ext in "${ext_dir}"/ckanext-*; do
         [ -d "$ext" ] || continue
-        module="ckanext.$(basename "$ext" | sed -e 's/^ckanext-//' -e 's/-/_/g')"
+        # The module is what the extension holds under ckanext/, not a guess from the folder name: the folder
+        # ckanext-userportal holds ckanext.gdi_userportal.
+        for module_dir in "$ext"/ckanext/*/; do
+            [ -f "${module_dir}__init__.py" ] || continue
+            module="ckanext.$(basename "$module_dir")"
         if ! python3 -c 'import importlib, sys; path = list(importlib.import_module(sys.argv[1]).__path__)[0]; print("[local-extensions] " + sys.argv[1] + " is imported from " + path); sys.exit(0 if path.startswith(sys.argv[2]) else 1)' "$module" "$ext"; then
             echo "[local-extensions] ERROR: $module is not imported from $ext (or cannot be imported)"
             failed=1
         fi
+        done
     done
 
     if [ "$failed" -ne 0 ]; then
