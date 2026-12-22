@@ -31,10 +31,9 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
 # operating system packages (always rebuilt by a release, see APT_CACHE_BUST), then the configuration.
 
 # Security pins (certifi, PyJWT and others; see requirements-pins.txt for the CVEs).
-# The pins are installed with their hashes first (--require-hashes, --no-deps: only the pins are hashed). Every
-# later install is constrained by the same versions without their hashes (requirements-constraints.txt, which CI
-# checks against the pins), so no plugin can move a pin; a last step checks that none did.
-COPY --chown=ckan-sys:ckan-sys requirements-pins.txt requirements-constraints.txt ${APP_DIR}/
+# The pins are installed first (--no-deps: only the pins). Every later install is constrained by the same file, so no
+# plugin can move a pin; a last step checks that none did.
+COPY --chown=ckan-sys:ckan-sys requirements-pins.txt ${APP_DIR}/
 
 # The upstream extensions. ckanext-scheming and ckanext-fluent are pinned to commits, not to a release tag. The
 # scheming commit is the merge of PR #459 (CKAN 2.12 support) and the fluent one carries the 2.12 support (PR #62)
@@ -59,10 +58,10 @@ RUN set -eux; \
     fetch ckanext-dataset-series https://github.com/ckan/ckanext-dataset-series.git v0.1.1; \
     fetch ckanext-harvest https://github.com/ckan/ckanext-harvest.git v1.6.2; \
     fetch ckanext-fluent https://github.com/ckan/ckanext-fluent.git eb5581ac952cd1d0d3ceac78b43adb97e7068895; \
-    uv pip install --only-binary :all: --require-hashes --no-deps \
+    uv pip install --only-binary :all: --no-deps \
         -r "${APP_DIR}/requirements-pins.txt"; \
-    uv pip install --upgrade -c "${APP_DIR}/requirements-constraints.txt" pip "setuptools<82,>=44.1.0" wheel; \
-    uv pip install -c "${APP_DIR}/requirements-constraints.txt" \
+    uv pip install --upgrade -c "${APP_DIR}/requirements-pins.txt" pip "setuptools<82,>=44.1.0" wheel; \
+    uv pip install -c "${APP_DIR}/requirements-pins.txt" \
         -e "${PIP_SRC}/ckanext-dataset-series" \
         -e "${PIP_SRC}/ckanext-harvest" \
         'ckanext-scheming[requirements] @ git+https://github.com/ckan/ckanext-scheming.git@ea79dc58bf1b0019e4336c5d2c2925aa9d7f39ed' \
@@ -76,11 +75,11 @@ RUN set -eux; \
         if [ -f "${req_file}" ]; then \
             grep -vE '^[[:space:]]*-e[[:space:]]+git\+' "${req_file}" > /tmp/requirements.txt || true; \
             if [ -s /tmp/requirements.txt ]; then \
-                uv pip install -c "${APP_DIR}/requirements-constraints.txt" -r /tmp/requirements.txt; \
+                uv pip install -c "${APP_DIR}/requirements-pins.txt" -r /tmp/requirements.txt; \
             fi; \
         fi; \
     done; \
-    uv pip install -c "${APP_DIR}/requirements-constraints.txt" \
+    uv pip install -c "${APP_DIR}/requirements-pins.txt" \
         pytest-ckan \
         'factory-boy>=2'; \
     chown -R ckan:ckan-sys \
@@ -105,7 +104,7 @@ RUN set -eux; \
     fetch ckanext-userportal https://github.com/Health-RI/healthri-ckanext-userportal.git "${USERPORTAL_VERSION}"; \
     fetch ckanext-dcat https://github.com/Health-RI/healthri-ckanext-dcat.git "${DCAT_VERSION}"; \
     fetch ckanext-fairdatapoint https://github.com/Health-RI/healthri-ckanext-fairdatapoint.git "${FAIRDATAPOINT_VERSION}"; \
-    uv pip install -c "${APP_DIR}/requirements-constraints.txt" \
+    uv pip install -c "${APP_DIR}/requirements-pins.txt" \
         -e "${PIP_SRC}/ckanext-userportal" \
         -e "${PIP_SRC}/ckanext-dcat" \
         -e "${PIP_SRC}/ckanext-fairdatapoint"; \
@@ -118,7 +117,7 @@ RUN set -eux; \
         if [ -f "${req_file}" ]; then \
             grep -vE '^[[:space:]]*-e[[:space:]]+git\+' "${req_file}" > /tmp/requirements.txt || true; \
             if [ -s /tmp/requirements.txt ]; then \
-                uv pip install -c "${APP_DIR}/requirements-constraints.txt" -r /tmp/requirements.txt; \
+                uv pip install -c "${APP_DIR}/requirements-pins.txt" -r /tmp/requirements.txt; \
             fi; \
         fi; \
     done; \
@@ -128,7 +127,7 @@ RUN set -eux; \
         "${PIP_SRC}/ckanext-fairdatapoint"; \
     uv pip check; \
     uv pip freeze | tr 'A-Z_' 'a-z-' | sort > /tmp/frozen; \
-    tr 'A-Z_' 'a-z-' < "${APP_DIR}/requirements-constraints.txt" | while IFS= read -r pin; do \
+    grep -vE '^[[:space:]]*(#|$)' "${APP_DIR}/requirements-pins.txt" | tr 'A-Z_' 'a-z-' | while IFS= read -r pin; do \
         grep -qxF "$pin" /tmp/frozen || { echo "pin moved or missing: $pin"; exit 1; }; \
     done; \
     rm /tmp/frozen

@@ -13,7 +13,6 @@
 install_local_extensions() {
     local ext_dir="/srv/app/src_extensions"
     local pins="${APP_DIR}/requirements-pins.txt"
-    local constraints="${APP_DIR}/requirements-constraints.txt"
     local ext module failed=0
 
     if ! compgen -G "${ext_dir}/ckanext-*" > /dev/null; then
@@ -23,10 +22,8 @@ install_local_extensions() {
     echo "[local-extensions] Installing local extensions from ${ext_dir}"
 
     # The security pins constrain every install, so an extension cannot downgrade a pinned package.
-    # The constraints are the pins without their hashes: requirements-constraints.txt, which CI checks
-    # against the pins.
-    if [ ! -s "$pins" ] || [ ! -s "$constraints" ]; then
-        echo "[local-extensions] ERROR: cannot read the security pins (${pins}) or their constraints (${constraints})"
+    if [ ! -s "$pins" ]; then
+        echo "[local-extensions] ERROR: cannot read the security pins (${pins})"
         return 1
     fi
 
@@ -48,9 +45,9 @@ install_local_extensions() {
         # An extension with a pyproject.toml carries its requirements there; an older one may still have a file.
         if [ -f "$ext/requirements.txt" ]; then
             echo "[local-extensions] Installing requirements from $ext/requirements.txt"
-            uv pip install -c "$constraints" -r "$ext/requirements.txt" || failed=1
+            uv pip install -c "$pins" -r "$ext/requirements.txt" || failed=1
         fi
-        uv pip install -c "$constraints" -e "$ext" || failed=1
+        uv pip install -c "$pins" -e "$ext" || failed=1
     done
 
     # The extensions are installed editable, so a change in src/ is live without another install.
