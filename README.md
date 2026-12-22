@@ -110,6 +110,31 @@ cannot load CKAN (a restart while the database is down) makes uwsgi exit, the pl
 container, and `prerun.py` waits for the database (exiting non-zero when it gives up), until the
 database is back.
 
+### 3.7. Logs and telemetry
+
+CKAN writes one JSON line per HTTP request (`event` `http.request`: `request_id`, `trace_id`, `method`, `route` (the
+matched URL rule, never the query string), `status`, `latency_ms`, `client_ip`, `user_agent`, `user`, `api_token_id`,
+`bytes`) and one JSON line per event on stdout: `harvest.job.start`, `harvest.job.finish`, `search_index.rebuild.*`,
+`search_index.clear.*`, `solr_schema.summary`, `db.upgrade.start`, `db.upgrade.finish` and `api_token.write`. The
+container runtime collects stdout. The code is in `ckanext/gdi_userportal/observability`.
+
+Settings (environment variables):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OTEL_SERVICE_NAME` | `catalog-ckan` | The service name of the OpenTelemetry resource. |
+| `OTEL_RESOURCE_ATTRIBUTES` | none | Extra resource attributes, for example `deployment.environment=test,service.version=<image tag>`. |
+| `TRUSTED_PROXY_COUNT` | `1` | Proxies in front of CKAN that add an `X-Forwarded-For` entry. The client is the entry that many places from the right. `0` ignores the header. |
+| `LOG_CLIENT_IP_MODE` | `truncate` | `truncate` keeps /24 for IPv4 and /48 for IPv6, `full` logs the address, `none` logs null. Applies to the request log and the span attributes. |
+| `LOG_REQUEST_SKIP_PATHS` | static, webassets, the two health probes | Comma-separated path prefixes that are not logged. |
+
+Credentials are redacted in every log line the extension writes (URLs with a password, `password=`, `token=`,
+`Authorization:` values, bare JWTs). The query string and the token itself are never logged: the API token appears as its
+id (`api_token_id`). `prerun.py` no longer prints the database URL.
+
+The request log is the only record of a request from CKAN. uwsgi's own request log stays off (`-L` in
+`start_ckan.sh`): it would log the client address without truncation, and it would duplicate the JSON line.
+
 ## 4. Accessing the running instance
 
 CKAN listens on the host port `CKAN_PORT_HOST` (default 5500): http://localhost:5500.
