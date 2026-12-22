@@ -100,7 +100,7 @@ sync_solr_schema() {
             echo "[solr-schema] WARNING: a schema change was refused (exit 2, see above). Indexing and search keep working with the core as it is; fields of the enabled profiles can be missing from it until the sequence printed above has been run."
             ;;
         *)
-            echo "[solr-schema] WARNING: the Solr core could not be read or changed (exit ${status}, see above). CKAN starts with the schema the core has; fields of the enabled profiles can be missing until a start syncs it, then run 'ckan search-index rebuild'."
+            echo "[solr-schema] WARNING: the Solr core could not be read or changed (exit ${status}, see above). CKAN starts with the schema the core has; fields of the enabled profiles can be missing until a start syncs it, then run 'ckan gdi-userportal search-index rebuild'."
             ;;
     esac
 }

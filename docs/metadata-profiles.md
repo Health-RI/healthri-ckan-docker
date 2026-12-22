@@ -299,7 +299,7 @@ Details and the merge rules are in the `profile_packs` README of `ckanext-userpo
    It lists, per dataset, the extras whose field only a retired pack defines (keys only, never
    values), and the harvest sources that still name a retired profile (listed, never changed).
    With `--delete` it removes those extras and reindexes the datasets it touched; if the reindex
-   fails it says so and the fix is `ckan search-index rebuild`. A deletion cannot be undone: take a
+   fails it says so and the fix is `ckan gdi-userportal search-index rebuild`. A deletion cannot be undone: take a
    database backup first. It reads the enabled profiles from the generated config and refuses to run
    when that is missing.
    - Extras a pack lists under `keep_extras` are never pruned: `related_resource` and `source` stay,
@@ -316,7 +316,7 @@ Details and the merge rules are in the `profile_packs` README of `ckanext-userpo
 
    It deletes the explicit fields that no dataset schema of the stack and no `solr/schema.xml` describes. If the
    profile is enabled again afterwards its fields are added again and every dataset needs a reindex
-   (`bin/ckan search-index rebuild`), so do this only for a profile that is gone for good. A deployment that
+   (`bin/ckan gdi-userportal search-index rebuild`), so do this only for a profile that is gone for good. A deployment that
    shares its core with another one must not run it: the other one's fields are not in this stack's schemas.
 
 ## Rollback
@@ -400,10 +400,10 @@ commands in a one-off container; the generated schema is already in `/srv/app/ge
 bin/compose run --rm --no-deps ckan-dev sh -c '
   export PYTHONUSERBASE=/srv/app/.local
   python3 -m ckanext.gdi_userportal.profile_packs.solr_schema sync --dataset-schema /srv/app/generated/dataset.yaml --allow-replace &&
-  ckan search-index clear &&
+  ckan gdi-userportal search-index clear &&
   python3 -m ckanext.gdi_userportal.profile_packs.solr_schema reload'
 bin/compose up -d ckan-dev                # now the start syncs to exit 0
-bin/ckan search-index rebuild             # after A: now. After B: only once every source is harvested again
+bin/ckan gdi-userportal search-index rebuild             # after A: now. After B: only once every source is harvested again
 ```
 
 ### A. Update the stack, profiles unchanged
@@ -420,7 +420,7 @@ bin/ckan search-index rebuild             # after A: now. After B: only once eve
    does not apply it: see *Development stack*. Check the log with
    `bin/compose logs ckan-dev | grep -E "metadata-profiles|solr-schema"`.
 5. **If the sync refused something**, run the Solr sequence above, with the rebuild at the end. Otherwise, when the
-   sync reports that it added or changed fields, run `bin/ckan search-index rebuild`: datasets indexed earlier
+   sync reports that it added or changed fields, run `bin/ckan gdi-userportal search-index rebuild`: datasets indexed earlier
    lack the new fields. Stored datasets keep the shape they have and keep working.
 
 ### B. Turn on R8
@@ -440,7 +440,7 @@ Only after A, and after the Discovery Service and the frontend are deployed.
    update. Use `bin/ckan harvester job <source id>`, then let the supervisor's consumers finish it. Calling
    `harvester run` again while a gather is still running starts a second gather. A dataset made by hand, or
    through the API, is not touched: it has to be edited or recreated by its owner.
-4. **Rebuild the index**: `bin/ckan search-index rebuild`, and compare the `package_search` count with the
+4. **Rebuild the index**: `bin/ckan gdi-userportal search-index rebuild`, and compare the `package_search` count with the
    count before.
 
 ### Production
@@ -500,7 +500,7 @@ After the container starts:
 
 ```
 bin/compose logs ckan-dev | grep metadata-profiles       # the generator's lines and the profiles
-bin/ckan search-index rebuild                            # then compare the package_search count
+bin/ckan gdi-userportal search-index rebuild                            # then compare the package_search count
 curl -s "http://localhost:5500/api/3/action/scheming_dataset_schema_show?type=dataset"   # the field list
 curl -s "http://localhost:5500/api/3/action/gdi_metadata_profile_conformance?id=<dataset>"
 ```

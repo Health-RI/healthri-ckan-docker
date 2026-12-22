@@ -86,7 +86,7 @@ bin/compose logs -f
 `bin/ckan` runs the `ckan` CLI inside the `ckan-dev` container:
 
 ```bash
-bin/ckan search-index rebuild
+bin/ckan gdi-userportal search-index rebuild
 ```
 
 ### 3.5. Metadata profiles
@@ -131,6 +131,12 @@ Settings (environment variables):
 Credentials are redacted in every log line the extension writes (URLs with a password, `password=`, `token=`,
 `Authorization:` values, bare JWTs). The query string and the token itself are never logged: the API token appears as its
 id (`api_token_id`). `prerun.py` no longer prints the database URL.
+
+Which signal lives where: spans (OpenTelemetry, one per request, client address truncated) go to AppRequests and
+AppDependencies; console lines (JSON on stdout, ContainerAppConsoleLogs_CL) hold the request lines (`http.request`),
+the events (`harvest.job.*`, `search_index.*`, `auth.login.failed`, `startup`, ...) and the application log records.
+Join them on `trace_id` (or `request_id` for the request line). A 5xx request line carries the cause in `error`.
+Run index commands as `ckan gdi-userportal search-index ...`: the core `ckan search-index` works but writes no event.
 
 The request log is the only record of a request from CKAN. uwsgi's own request log stays off (`-L` in
 `start_ckan.sh`): it would log the client address without truncation, and it would duplicate the JSON line.
