@@ -91,7 +91,7 @@ RUN set -eux; \
 # The extensions of Health-RI this image ships: release tags (vX.Y.Z) of their repositories, fetched and installed
 # editable like the upstream ones. The release workflow refuses anything else, and names these versions in the
 # release notes. The ARG lines sit here so that changing one only invalidates this layer and the ones after it.
-ARG USERPORTAL_VERSION=v1.0.1
+ARG USERPORTAL_VERSION=v1.0.2
 ARG DCAT_VERSION=v1.0.1
 ARG FAIRDATAPOINT_VERSION=v1.0.1
 # A tag can be moved (a release is done again), and Docker caches this layer by its text, so a cached build would keep
