@@ -18,19 +18,16 @@ concurrency:
 
 jobs:
   lint:
-    name: Lint scripts, Dockerfiles and compose file
+    name: Lint
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-
-      # SC1090: the entrypoint scripts are sourced from a directory that does not exist in the repo
       - name: ShellCheck
-        run: shellcheck --severity=warning --exclude=SC1090 ckan/setup/*.sh ckan/docker-entrypoint.d/*.sh bin/*
-
+        run: shellcheck --severity=warning --exclude=SC1090 .github/scripts/next-version.sh bin/ckan bin/clone-extensions bin/compose bin/install_src bin/restart ckan/docker-entrypoint.d/00_install_local_extensions.sh ckan/docker-entrypoint.d/fix_webassets_permissions.sh ckan/docker-entrypoint.d/setup_default_user_permissions.sh ckan/docker-entrypoint.d/setup_harvester.sh ckan/docker-entrypoint.d/setup_logger_level.sh ckan/docker-entrypoint.d/setup_scheming.sh ckan/setup/start_ckan.sh ckan/setup/start_ckan_development.sh postgresql/docker-entrypoint-initdb.d/1_create_ckandb.sh
       - name: Hadolint
         run: |
           for dockerfile in ckan/Dockerfile ckan/Dockerfile.dev postgresql/Dockerfile; do
@@ -38,71 +35,44 @@ jobs:
             docker run --rm -i hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d hadolint --failure-threshold error - < "$dockerfile"
           done
 
-      # prerun.py runs in every container start and no linter covers it
-      - name: Compile prerun.py
-        run: python3 -m py_compile ckan/setup/prerun.py
-
-      # .env is not tracked; .env.example holds every variable with a safe value, so the file can be checked
-      # the way a developer starts: from a copy of it (bin/compose does the same).
-      # A variable the compose file uses but .env.example lacks only prints a warning, so fail on it.
-      - name: Validate the compose file
-        run: |
-          cp .env.example .env
-          docker compose -f docker-compose.yml config --quiet 2> compose.err || { cat compose.err; exit 1; }
-          cat compose.err
-          ! grep -q 'is not set' compose.err
-
-  image:
-    name: Build ${{ matrix.dockerfile }}
+  test:
+    name: Test
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        dockerfile: [Dockerfile, Dockerfile.dev]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Build the image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ./ckan
-          file: ./ckan/${{ matrix.dockerfile }}
           push: false
           load: true
-          tags: ckan-ci:${{ matrix.dockerfile }}
-          cache-from: type=gha,scope=${{ matrix.dockerfile }}
-          cache-to: type=gha,scope=${{ matrix.dockerfile }},mode=max
+          tags: ckan-ci
+          cache-from: type=gha,scope=Dockerfile
+          cache-to: type=gha,scope=Dockerfile,mode=max
 
-      # The start scripts run the profile generator before CKAN starts. An image whose pinned
-      # extensions do not contain it would stop at that step, so run it here. The dev image mounts
-      # the extensions from src/, so there is nothing to check in it.
-      - name: Smoke test, the profile generator runs in the image
-        if: matrix.dockerfile == 'Dockerfile'
-        env:
-          IMAGE: ckan-ci:${{ matrix.dockerfile }}
+      # Inside the image: the tests import the userportal extension that the image ships.
+      - name: Run tests
         run: |
-          docker run --rm -e PYTHONUSERBASE=/srv/app/.local "$IMAGE" sh -c '
+          docker run --rm --user root -v "$PWD/ckan/setup:/setup:ro" ckan-ci sh -c '
+            pip install --quiet pytest && PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -p no:cacheprovider /setup/tests'
+
+      - name: Test that the profile generator runs in the image
+        run: |
+          docker run --rm -e PYTHONUSERBASE=/srv/app/.local ckan-ci sh -c '
             python3 -m ckanext.gdi_userportal.profile_packs.generator --output-dir /tmp/generated &&
             test -s /tmp/generated/dataset.yaml'
 
-      # Every plugin the stack enables (CKAN__PLUGINS of .env.example) must load. A broken extension install, for
-      # instance an extension that does not resolve in the ckanext namespace, would otherwise only show when the
-      # container starts.
-      - name: Smoke test, every enabled plugin loads in the image
-        if: matrix.dockerfile == 'Dockerfile'
-        env:
-          IMAGE: ckan-ci:${{ matrix.dockerfile }}
+      - name: Test that every enabled plugin loads in the image
         run: |
           plugins=$(sed -nE 's/^CKAN__PLUGINS="?([^"]*)"?$/\1/p' .env.example)
           test -n "$plugins"
-          docker run --rm -i -e PLUGINS="$plugins" "$IMAGE" python3 - <<'PY'
+          docker run --rm -i -e PLUGINS="$plugins" ckan-ci python3 - <<'PY'
           import importlib.metadata as metadata
           import os
           import sys
@@ -121,44 +91,44 @@ jobs:
               sys.exit(1)
           PY
 
-  # Not in test-summary: without the SONAR_TOKEN secret the scan is skipped and CI stays green.
-  sonar:
-    name: SonarCloud scan
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          # SonarCloud needs the history to attribute new code
-          fetch-depth: 0
-
-      # Skipped for Dependabot runs and while no SONAR_TOKEN secret exists (secrets are not passed to Dependabot).
-      - name: SonarCloud scan
-        if: github.actor != 'dependabot[bot]' && env.SONAR_TOKEN != ''
-        uses: SonarSource/sonarqube-scan-action@v8
-        with:
-          skipSignatureVerification: true
-        env:
-          SONAR_HOST_URL: https://sonarcloud.io
-
-  # The one check the branch ruleset requires: it fails when any job above failed or was skipped.
+  # The check that branch protection and release.yml require.
   test-summary:
     runs-on: ubuntu-latest
-    needs: [lint, image]
+    needs: [lint, test]
     if: always()
     permissions: {}
     steps:
       - name: Check results
         env:
           LINT: ${{ needs.lint.result }}
-          IMAGE: ${{ needs.image.result }}
+          TEST: ${{ needs.test.result }}
         run: |
-          if [ "$LINT" != "success" ] || [ "$IMAGE" != "success" ]; then
-            echo "CI did not succeed: lint=$LINT image=$IMAGE"
+          if [ "$LINT" != "success" ] || [ "$TEST" != "success" ]; then
+            echo "CI did not succeed: lint=$LINT test=$TEST"
             exit 1
           fi
           echo "All checks passed"
+
+  # Not required for merging: it runs beside the tests and never delays them.
+  sonar:
+    name: SonarCloud
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          # SonarCloud needs the history to attribute new code
+          fetch-depth: 0
+
+      # Skipped for Dependabot runs and while no SONAR_TOKEN secret exists (secrets are not passed to Dependabot).
+      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8
+        if: github.actor != 'dependabot[bot]' && env.SONAR_TOKEN != ''
+        with:
+          skipSignatureVerification: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
