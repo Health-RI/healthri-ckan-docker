@@ -26,6 +26,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Ruff
+        run: pipx run ruff==0.17.8 check .
       - name: ShellCheck
         run: shellcheck --severity=warning --exclude=SC1090 .github/scripts/next-version.sh bin/ckan bin/clone-extensions bin/compose bin/install_src bin/restart ckan/docker-entrypoint.d/00_install_local_extensions.sh ckan/docker-entrypoint.d/fix_webassets_permissions.sh ckan/docker-entrypoint.d/setup_default_user_permissions.sh ckan/docker-entrypoint.d/setup_harvester.sh ckan/docker-entrypoint.d/setup_logger_level.sh ckan/docker-entrypoint.d/setup_scheming.sh ckan/setup/start_ckan.sh ckan/setup/start_ckan_development.sh postgresql/docker-entrypoint-initdb.d/1_create_ckandb.sh
       - name: Hadolint
